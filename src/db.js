@@ -1,0 +1,352 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { DatabaseSync } from 'node:sqlite';
+import { randomId, safeEqualHex, escapeLike } from './security.js';
+
+const GENESIS_HASH = '0'.repeat(64);
+
+function recordHash(prevHash, row, media, secret) {
+  const body = JSON.stringify({
+    version: 1,
+    id: row.id,
+    summary: row.summary,
+    speaker: row.speaker,
+    party: row.party,
+    partyName: row.partyName,
+    location: row.location,
+    saidOn: row.saidOn,
+    sourceUrl: row.sourceUrl || '',
+    mediaKind: row.mediaKind,
+    mediaCount: row.mediaCount,
+    createdAt: row.createdAt,
+    media: media.map((item) => ({
+      id: item.id,
+      kind: item.kind,
+      mime: item.mime,
+      ext: item.ext,
+      size: item.size,
+      sha256: item.sha256,
+      diskName: item.diskName,
+      sortOrder: item.sortOrder
+    }))
+  });
+  return crypto
+    .createHmac('sha256', secret)
+    .update(`sauti.record.v1\n${prevHash}\n${body}`)
+    .digest('hex');
+}
+
+function publicMedia(item) {
+  return {
+    id: item.id,
+    kind: item.kind,
+    mime: item.mime,
+    size: item.size,
+    url: `/api/media/${item.id}`
+  };
+}
+
+function publicStatement(row, media) {
+  return {
+    id: row.id,
+    summary: row.summary,
+    speaker: row.speaker,
+    party: row.party,
+    partyName: row.partyName,
+    location: row.location,
+    saidOn: row.saidOn,
+    sourceUrl: row.sourceUrl || null,
+    mediaKind: row.mediaKind,
+    mediaCount: row.mediaCount,
+    createdAt: row.createdAt,
+    media: media.map(publicMedia)
+  };
+}
+
+export function createRepository({ dataDir, appSecret }) {
+  if (!appSecret) throw new Error('A signing secret is required.');
+  fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
+  const uploadsDir = path.join(dataDir, 'uploads');
+  const tempDir = path.join(dataDir, 'tmp');
+  fs.mkdirSync(uploadsDir, { recursive: true, mode: 0o700 });
+  fs.mkdirSync(tempDir, { recursive: true, mode: 0o700 });
+
+  const db = new DatabaseSync(path.join(dataDir, 'sauti.db'));
+  db.exec('PRAGMA journal_mode = WAL;');
+  db.exec('PRAGMA synchronous = FULL;');
+  db.exec('PRAGMA foreign_keys = ON;');
+  db.exec('PRAGMA busy_timeout = 5000;');
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS statements (
+      seq INTEGER PRIMARY KEY AUTOINCREMENT,
+      id TEXT NOT NULL UNIQUE,
+      summary TEXT NOT NULL,
+      speaker TEXT NOT NULL,
+      party TEXT NOT NULL,
+      partyName TEXT NOT NULL,
+      location TEXT NOT NULL,
+      saidOn TEXT NOT NULL,
+      sourceUrl TEXT,
+      mediaKind TEXT NOT NULL CHECK (mediaKind IN ('video', 'image')),
+      mediaCount INTEGER NOT NULL CHECK (mediaCount BETWEEN 1 AND 4),
+      createdAt TEXT NOT NULL,
+      prevHash TEXT NOT NULL,
+      recordHash TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS media (
+      id TEXT PRIMARY KEY,
+      statementId TEXT NOT NULL REFERENCES statements(id) ON DELETE RESTRICT,
+      kind TEXT NOT NULL CHECK (kind IN ('video', 'image')),
+      mime TEXT NOT NULL,
+      ext TEXT NOT NULL,
+      size INTEGER NOT NULL CHECK (size > 0),
+      sha256 TEXT NOT NULL,
+      diskName TEXT NOT NULL UNIQUE,
+      sortOrder INTEGER NOT NULL,
+      createdAt TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS statementsByDate ON statements (saidOn DESC, seq DESC);
+    CREATE INDEX IF NOT EXISTS mediaByStatement ON media (statementId, sortOrder);
+
+    CREATE TRIGGER IF NOT EXISTS statementsAreAppendOnlyUpdate
+    BEFORE UPDATE ON statements
+    BEGIN
+      SELECT RAISE(ABORT, 'statements are append only');
+    END;
+
+    CREATE TRIGGER IF NOT EXISTS statementsAreAppendOnlyDelete
+    BEFORE DELETE ON statements
+    BEGIN
+      SELECT RAISE(ABORT, 'statements are append only');
+    END;
+
+    CREATE TRIGGER IF NOT EXISTS mediaIsAppendOnlyUpdate
+    BEFORE UPDATE ON media
+    BEGIN
+      SELECT RAISE(ABORT, 'media is append only');
+    END;
+
+    CREATE TRIGGER IF NOT EXISTS mediaIsAppendOnlyDelete
+    BEFORE DELETE ON media
+    BEGIN
+      SELECT RAISE(ABORT, 'media is append only');
+    END;
+  `);
+
+  const statements = {
+    last: db.prepare('SELECT recordHash FROM statements ORDER BY seq DESC LIMIT 1'),
+    insert: db.prepare(`
+      INSERT INTO statements
+      (id, summary, speaker, party, partyName, location, saidOn, sourceUrl, mediaKind, mediaCount, createdAt, prevHash, recordHash)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `),
+    byId: db.prepare('SELECT * FROM statements WHERE id = ?'),
+    allOrdered: db.prepare('SELECT * FROM statements ORDER BY seq ASC'),
+    count: db.prepare('SELECT COUNT(*) AS total FROM statements')
+  };
+
+  const media = {
+    insert: db.prepare(`
+      INSERT INTO media (id, statementId, kind, mime, ext, size, sha256, diskName, sortOrder, createdAt)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `),
+    byStatement: db.prepare('SELECT * FROM media WHERE statementId = ? ORDER BY sortOrder ASC, id ASC'),
+    byId: db.prepare('SELECT * FROM media WHERE id = ?'),
+    all: db.prepare('SELECT * FROM media ORDER BY statementId ASC, sortOrder ASC, id ASC')
+  };
+
+  function attachMedia(rows) {
+    if (rows.length === 0) return [];
+    const placeholders = rows.map(() => '?').join(', ');
+    const grouped = new Map(rows.map((row) => [row.id, []]));
+    const mediaRows = db
+      .prepare(`SELECT * FROM media WHERE statementId IN (${placeholders}) ORDER BY statementId ASC, sortOrder ASC, id ASC`)
+      .all(...rows.map((row) => row.id));
+    for (const item of mediaRows) grouped.get(item.statementId)?.push(item);
+    return rows.map((row) => publicStatement(row, grouped.get(row.id) || []));
+  }
+
+  function insertStatement(fields, incomingMedia) {
+    if (!Array.isArray(incomingMedia) || incomingMedia.length < 1 || incomingMedia.length > 4) {
+      throw new Error('Between one and four media items are required.');
+    }
+    const kinds = new Set(incomingMedia.map((item) => item.kind));
+    if (kinds.size !== 1) throw new Error('A record holds either one video or images.');
+    const mediaKind = incomingMedia[0].kind;
+    if (mediaKind === 'video' && incomingMedia.length !== 1) {
+      throw new Error('A video record holds exactly one video.');
+    }
+
+    const id = randomId('st', 12);
+    const createdAt = new Date().toISOString();
+    const storedMedia = incomingMedia.map((item, index) => ({
+      id: randomId('md', 12),
+      statementId: id,
+      kind: item.kind,
+      mime: item.mime,
+      ext: item.ext,
+      size: item.size,
+      sha256: item.sha256,
+      diskName: item.diskName,
+      sortOrder: index,
+      createdAt
+    }));
+    const row = {
+      id,
+      summary: fields.summary,
+      speaker: fields.speaker,
+      party: fields.party,
+      partyName: fields.partyName,
+      location: fields.location,
+      saidOn: fields.saidOn,
+      sourceUrl: fields.sourceUrl || null,
+      mediaKind,
+      mediaCount: storedMedia.length,
+      createdAt
+    };
+
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      const previous = statements.last.get();
+      const prevHash = previous ? previous.recordHash : GENESIS_HASH;
+      const hash = recordHash(prevHash, row, storedMedia, appSecret);
+      statements.insert.run(
+        row.id, row.summary, row.speaker, row.party, row.partyName, row.location,
+        row.saidOn, row.sourceUrl, row.mediaKind, row.mediaCount, row.createdAt,
+        prevHash, hash
+      );
+      for (const item of storedMedia) {
+        media.insert.run(
+          item.id, item.statementId, item.kind, item.mime, item.ext,
+          item.size, item.sha256, item.diskName, item.sortOrder, item.createdAt
+        );
+      }
+      db.exec('COMMIT');
+      return {
+        ...publicStatement({ ...row, seq: null, prevHash, recordHash: hash }, storedMedia),
+        integrity: { ok: true, seal: hash.slice(0, 12) }
+      };
+    } catch (error) {
+      db.exec('ROLLBACK');
+      throw error;
+    }
+  }
+
+  function listStatements({ q = '', party = '', type = '', sort = 'newest', limit = 9, offset = 0 } = {}) {
+    const clauses = [];
+    const params = [];
+    if (q) {
+      const needle = `%${escapeLike(q)}%`;
+      clauses.push("(summary LIKE ? ESCAPE '\\' OR speaker LIKE ? ESCAPE '\\' OR partyName LIKE ? ESCAPE '\\' OR location LIKE ? ESCAPE '\\')");
+      params.push(needle, needle, needle, needle);
+    }
+    if (party) {
+      clauses.push('party = ?');
+      params.push(party);
+    }
+    if (type) {
+      clauses.push('mediaKind = ?');
+      params.push(type);
+    }
+    const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
+    const order = sort === 'oldest' ? 'saidOn ASC, seq ASC' : 'saidOn DESC, seq DESC';
+    const safeLimit = Math.min(24, Math.max(1, Number.isInteger(limit) ? limit : 9));
+    const safeOffset = Math.max(0, Number.isInteger(offset) ? offset : 0);
+
+    const total = db.prepare(`SELECT COUNT(*) AS total FROM statements ${where}`).get(...params).total;
+    const rows = db
+      .prepare(`SELECT * FROM statements ${where} ORDER BY ${order} LIMIT ? OFFSET ?`)
+      .all(...params, safeLimit, safeOffset);
+    return { items: attachMedia(rows), total, limit: safeLimit, offset: safeOffset };
+  }
+
+  function getStatement(id) {
+    const row = statements.byId.get(id);
+    if (!row) return null;
+    const itemMedia = media.byStatement.all(id);
+    const expected = recordHash(row.prevHash, row, itemMedia, appSecret);
+    return {
+      ...publicStatement(row, itemMedia),
+      integrity: { ok: safeEqualHex(expected, row.recordHash), seal: row.recordHash.slice(0, 12) }
+    };
+  }
+
+  function getMedia(id) {
+    return media.byId.get(id) || null;
+  }
+
+  function allMedia() {
+    return media.all.all();
+  }
+
+  function verifyChain() {
+    const rows = statements.allOrdered.all();
+    const grouped = new Map();
+    for (const item of media.all.all()) {
+      if (!grouped.has(item.statementId)) grouped.set(item.statementId, []);
+      grouped.get(item.statementId).push(item);
+    }
+    let previous = GENESIS_HASH;
+    let firstIssueSeq = null;
+    let firstIssueId = null;
+    for (const row of rows) {
+      const itemMedia = grouped.get(row.id) || [];
+      const expected = recordHash(previous, row, itemMedia, appSecret);
+      const linked = safeEqualHex(row.prevHash, previous);
+      const sealed = safeEqualHex(row.recordHash, expected);
+      const mediaConsistent =
+        itemMedia.length === row.mediaCount &&
+        itemMedia.length >= 1 &&
+        itemMedia.length <= 4 &&
+        itemMedia.every((item, index) => item.kind === row.mediaKind && item.sortOrder === index);
+      if ((!linked || !sealed || !mediaConsistent) && firstIssueSeq === null) {
+        firstIssueSeq = row.seq;
+        firstIssueId = row.id;
+      }
+      previous = row.recordHash;
+    }
+    return {
+      ok: firstIssueSeq === null,
+      records: rows.length,
+      firstIssueSeq,
+      firstIssueId
+    };
+  }
+
+  function stats() {
+    const row = db.prepare(`
+      SELECT
+        COUNT(*) AS statements,
+        COUNT(DISTINCT speaker) AS speakers,
+        COUNT(DISTINCT party) AS parties,
+        MIN(saidOn) AS firstDate,
+        MAX(saidOn) AS latestDate
+      FROM statements
+    `).get();
+    return {
+      statements: Number(row.statements),
+      speakers: Number(row.speakers),
+      parties: Number(row.parties),
+      firstDate: row.firstDate || null,
+      latestDate: row.latestDate || null
+    };
+  }
+
+  return {
+    dataDir,
+    uploadsDir,
+    tempDir,
+    insertStatement,
+    listStatements,
+    getStatement,
+    getMedia,
+    allMedia,
+    verifyChain,
+    stats,
+    count: () => Number(statements.count.get().total),
+    close: () => db.close()
+  };
+}
