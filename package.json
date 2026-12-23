@@ -3,6 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "description": "Sauti ya Wananchi: a secure public record of what Kenyan leaders said, from the 2024 Gen Z protests to today.",
+  "license": "MIT",
   "type": "module",
   "engines": {
     "node": ">=22.13"
