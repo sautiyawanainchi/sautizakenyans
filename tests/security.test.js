@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { createApp } from '../src/app.js';
-import { ROOT_DIR } from '../src/config.js';
+import { ROOT_DIR, readConfig } from '../src/config.js';
 import {
   HttpError,
   detectMedia,
@@ -16,7 +16,6 @@ import {
   validateStatementFields
 } from '../src/security.js';
 
-const ADMIN_KEY = 'test_admin_key_0123456789abcdef';
 const APP_SECRET = 'test_signing_secret_0123456789abcdef0123456789abcdef';
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/p9sAAAAASUVORK5CYII=', 'base64');
 const MP4 = Buffer.concat([
@@ -57,14 +56,17 @@ async function makeServer(t, overrides = {}) {
     rootDir: ROOT_DIR,
     host: '127.0.0.1',
     port: 0,
-    adminKey: ADMIN_KEY,
     appSecret: APP_SECRET,
     dataDir: path.join(tempRoot, 'data'),
     publicDir: path.join(ROOT_DIR, 'public'),
+    trustProxy: false,
+    hsts: false,
+    autoSeed: false,
+    githubUrl: '',
+    uploadLimitPerHour: 30,
     maxVideoBytes: 120000,
     maxImageBytes: 50000,
     maxRequestBytes: 160000,
-    secureCookies: false,
     ...overrides
   };
   const app = createApp(config);
@@ -77,31 +79,11 @@ async function makeServer(t, overrides = {}) {
   return { app, base, config, tempRoot };
 }
 
-async function login(base) {
-  const response = await fetch(`${base}/api/session`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ key: ADMIN_KEY })
-  });
-  assert.equal(response.status, 200);
-  const payload = await response.json();
-  const cookie = response.headers.get('set-cookie').split(';')[0];
-  return { cookie, csrf: payload.csrf, setCookie: response.headers.get('set-cookie') };
-}
-
-async function submit(base, auth, fields = defaultFields(), files = [{ buffer: PNG, type: 'image/png', name: 'photo.png' }], extraHeaders = {}) {
-  const form = buildForm(fields, files);
-  if (fields === null) {
-    // A form with files only is built by callers passing an empty object.
-  }
+async function submit(base, fields = defaultFields(), files = [{ buffer: PNG, type: 'image/png', name: 'photo.png' }], headers = {}) {
   return fetch(`${base}/api/statements`, {
     method: 'POST',
-    headers: {
-      Cookie: auth.cookie,
-      'X-CSRF-Token': auth.csrf,
-      ...extraHeaders
-    },
-    body: form
+    headers,
+    body: buildForm(fields, files)
   });
 }
 
@@ -126,7 +108,7 @@ test('source links accept only plain web addresses', () => {
   assert.throws(() => sanitizeOptionalUrl('https://example.org/<script>'), HttpError);
 });
 
-test('media detection relies on file signatures and validates server fields', () => {
+test('media detection relies on file signatures and validates statement fields', () => {
   assert.equal(detectMedia(PNG).mime, 'image/png');
   assert.equal(detectMedia(MP4).mime, 'video/mp4');
   assert.equal(detectMedia(Buffer.from('<html><script>alert(1)</script></html>')), null);
@@ -147,6 +129,55 @@ test('media detection relies on file signatures and validates server fields', ()
   assert.throws(() => validateStatementFields(defaultFields({ saidOn: '2024-05-31' })), HttpError);
   assert.throws(() => validateStatementFields(defaultFields({ saidOn: '2030-01-01' }), new Date('2026-12-23T00:00:00Z')), HttpError);
   assert.throws(() => validateStatementFields(defaultFields({ attest: '' })), HttpError);
+});
+
+test('configuration works without an admin key and adapts to Vercel', () => {
+  assert.throws(() => readConfig({ APP_SECRET: 'short' }), /APP_SECRET/);
+  assert.throws(() => readConfig({ APP_SECRET: 'x'.repeat(32), GITHUB_REPO_URL: 'https://example.org/repo' }), /GITHUB_REPO_URL/);
+  assert.throws(() => readConfig({ APP_SECRET: 'x'.repeat(32), TRUST_PROXY: 'sometimes' }), /TRUST_PROXY/);
+
+  const local = readConfig({ APP_SECRET: 'x'.repeat(32) }, '/srv/sauti');
+  assert.equal(local.vercel, false);
+  assert.equal(local.trustProxy, false);
+  assert.equal(local.autoSeed, false);
+  assert.equal(local.hsts, false);
+  assert.equal(local.githubUrl, '');
+  assert.equal(local.dataDir, '/srv/sauti/data');
+  assert.equal(local.maxVideoBytes, 80 * 1024 * 1024);
+  assert.equal(local.maxImageBytes, 8 * 1024 * 1024);
+  assert.equal(local.maxRequestBytes, 84 * 1024 * 1024);
+  assert.equal(local.uploadLimitPerHour, 30);
+
+  const vercel = readConfig({ APP_SECRET: 'x'.repeat(32), VERCEL: '1' }, '/var/task');
+  assert.equal(vercel.vercel, true);
+  assert.equal(vercel.trustProxy, true);
+  assert.equal(vercel.autoSeed, true);
+  assert.equal(vercel.hsts, true);
+  assert.equal(vercel.dataDir, '/tmp/sauti');
+  assert.equal(vercel.maxVideoBytes, 4 * 1024 * 1024);
+  assert.equal(vercel.maxImageBytes, 4 * 1024 * 1024);
+  assert.equal(vercel.maxRequestBytes, Math.floor(4.5 * 1024 * 1024));
+
+  const custom = readConfig({
+    APP_SECRET: 'x'.repeat(32),
+    VERCEL: '1',
+    TRUST_PROXY: 'false',
+    AUTO_SEED: 'false',
+    MAX_VIDEO_MB: '12',
+    MAX_IMAGE_MB: '3',
+    MAX_REQUEST_MB: '16',
+    UPLOAD_LIMIT_PER_HOUR: '7',
+    DATA_DIR: '/var/data/sauti',
+    GITHUB_REPO_URL: 'https://github.com/example/sauti/'
+  }, '/var/task');
+  assert.equal(custom.trustProxy, false);
+  assert.equal(custom.autoSeed, false);
+  assert.equal(custom.maxVideoBytes, 12 * 1024 * 1024);
+  assert.equal(custom.maxImageBytes, 3 * 1024 * 1024);
+  assert.equal(custom.maxRequestBytes, 16 * 1024 * 1024);
+  assert.equal(custom.uploadLimitPerHour, 7);
+  assert.equal(custom.dataDir, '/var/data/sauti');
+  assert.equal(custom.githubUrl, 'https://github.com/example/sauti');
 });
 
 test('public responses carry strict security headers and an empty archive starts intact', async (t) => {
@@ -170,68 +201,80 @@ test('public responses carry strict security headers and an empty archive starts
   assert.equal(integrity.records, 0);
 });
 
-test('the upload desk requires a session, same origin request and CSRF token', async (t) => {
+test('the upload desk is public, same origin checked and no session route remains', async (t) => {
   const { base } = await makeServer(t);
-  const anonymous = await fetch(`${base}/api/statements`, {
-    method: 'POST',
-    body: buildForm(defaultFields(), [{ buffer: PNG, type: 'image/png', name: 'a.png' }])
+  const first = await submit(base);
+  assert.equal(first.status, 201, await first.clone().text());
+  const created = await first.json();
+  assert.equal(created.item.integrity.ok, true);
+
+  const crossOrigin = await submit(base, defaultFields({ summary: 'A second public statement for the archive.' }), undefined, {
+    Origin: 'https://attacker.example'
   });
-  assert.equal(anonymous.status, 401);
-
-  const wrong = await fetch(`${base}/api/session`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ key: 'wrong' })
-  });
-  assert.equal(wrong.status, 401);
-  assert.equal((await wrong.json()).error.code, 'INVALID_KEY');
-
-  const auth = await login(base);
-  assert.match(auth.setCookie, /HttpOnly/);
-  assert.match(auth.setCookie, /SameSite=Strict/);
-  assert.match(auth.setCookie, /Path=\//);
-
-  const session = await (await fetch(`${base}/api/session`, { headers: { Cookie: auth.cookie } })).json();
-  assert.equal(session.authenticated, true);
-  assert.equal(session.csrf, auth.csrf);
-
-  const noCsrf = await submit(base, { cookie: auth.cookie, csrf: 'wrong' });
-  assert.equal(noCsrf.status, 403);
-  assert.equal((await noCsrf.json()).error.code, 'CSRF_FAILED');
-
-  const crossOrigin = await submit(base, auth, defaultFields(), [{ buffer: PNG, type: 'image/png', name: 'a.png' }], { Origin: 'https://attacker.example' });
   assert.equal(crossOrigin.status, 403);
   assert.equal((await crossOrigin.json()).error.code, 'ORIGIN_REJECTED');
 
-  const logoutCrossOrigin = await fetch(`${base}/api/session`, {
-    method: 'DELETE',
-    headers: { Cookie: auth.cookie, 'X-CSRF-Token': auth.csrf, Origin: 'https://attacker.example' }
+  const crossSite = await submit(base, defaultFields({ summary: 'A third public statement for the archive.' }), undefined, {
+    'Sec-Fetch-Site': 'cross-site'
   });
-  assert.equal(logoutCrossOrigin.status, 403);
+  assert.equal(crossSite.status, 403);
+  assert.equal((await crossSite.json()).error.code, 'ORIGIN_REJECTED');
 
-  const logout = await fetch(`${base}/api/session`, {
-    method: 'DELETE',
-    headers: { Cookie: auth.cookie, 'X-CSRF-Token': auth.csrf }
-  });
-  assert.equal(logout.status, 204);
-  const afterLogout = await fetch(`${base}/api/statements`, {
+  const wrongType = await fetch(`${base}/api/statements`, {
     method: 'POST',
-    headers: { Cookie: auth.cookie, 'X-CSRF-Token': auth.csrf },
-    body: buildForm(defaultFields(), [{ buffer: PNG, type: 'image/png', name: 'a.png' }])
+    headers: { 'Content-Type': 'text/plain' },
+    body: 'not a form'
   });
-  assert.equal(afterLogout.status, 401);
+  assert.equal(wrongType.status, 415);
+  assert.equal((await wrongType.json()).error.code, 'MULTIPART_REQUIRED');
+
+  const sessionGet = await fetch(`${base}/api/session`);
+  assert.equal(sessionGet.status, 404);
+  const sessionPost = await fetch(`${base}/api/session`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ key: 'anything' })
+  });
+  assert.equal(sessionPost.status, 404);
+
+  const config = await (await fetch(`${base}/api/config`)).json();
+  assert.equal(config.githubUrl, null);
+  assert.equal(config.issuesUrl, null);
+  assert.equal(config.maxVideoBytes, 120000);
+  assert.equal(config.maxImageBytes, 50000);
 });
 
-test('valid uploads are sanitised, stored under random private names and served safely', async (t) => {
+test('public site config exposes repository links and upload limits when set', async (t) => {
+  const { base } = await makeServer(t, {
+    githubUrl: 'https://github.com/example/sauti',
+    maxVideoBytes: 12345,
+    maxImageBytes: 5000,
+    maxRequestBytes: 20000
+  });
+  const response = await fetch(`${base}/api/config`);
+  assert.equal(response.status, 200);
+  const config = await response.json();
+  assert.deepEqual(config, {
+    githubUrl: 'https://github.com/example/sauti',
+    issuesUrl: 'https://github.com/example/sauti/issues',
+    contributingUrl: 'https://github.com/example/sauti/blob/main/CONTRIBUTING.md',
+    maxVideoBytes: 12345,
+    maxImageBytes: 5000,
+    maxRequestBytes: 20000
+  });
+  const rejected = await fetch(`${base}/api/config`, { method: 'POST' });
+  assert.equal(rejected.status, 405);
+});
+
+test('valid public uploads are sanitised, stored under random private names and served safely', async (t) => {
   const { base, app, config } = await makeServer(t);
-  const auth = await login(base);
   const fields = defaultFields({
     summary: '<script>alert(1)</script>  We have heard the people of Kenya. <b>We concede.</b> ',
     speaker: "O'Brien; DROP TABLE statements; --",
     location: 'State House <i>Nairobi</i>',
     sourceUrl: 'https://example.org/report?x=1&y=2'
   });
-  const response = await submit(base, auth, fields, [{ buffer: PNG, type: 'image/png', name: '../../evil name.png' }]);
+  const response = await submit(base, fields, [{ buffer: PNG, type: 'image/png', name: '../../evil name.png' }]);
   assert.equal(response.status, 201, await response.clone().text());
   const { item } = await response.json();
   assert.match(item.id, /^st_[a-f0-9]{24}$/);
@@ -288,7 +331,6 @@ test('valid uploads are sanitised, stored under random private names and served 
 
 test('malicious, mismatched and oversized uploads are rejected without leaving files behind', async (t) => {
   const { base, config, app } = await makeServer(t);
-  const auth = await login(base);
   const cases = [
     {
       name: 'text disguised as an image',
@@ -347,7 +389,7 @@ test('malicious, mismatched and oversized uploads are rejected without leaving f
   ];
 
   for (const entry of cases) {
-    const response = await submit(base, auth, defaultFields(), entry.files);
+    const response = await submit(base, defaultFields(), entry.files);
     assert.equal(response.status, entry.status, `${entry.name}: ${await response.clone().text()}`);
     assert.equal((await response.json()).error.code, entry.code, entry.name);
   }
@@ -362,7 +404,7 @@ test('malicious, mismatched and oversized uploads are rejected without leaving f
     [{ summary: '<b></b>' }, 'TEXT_TOO_SHORT']
   ];
   for (const [override, code] of badFields) {
-    const response = await submit(base, auth, defaultFields(override));
+    const response = await submit(base, defaultFields(override));
     assert.equal(response.status, 422, code);
     assert.equal((await response.json()).error.code, code);
   }
@@ -374,8 +416,7 @@ test('malicious, mismatched and oversized uploads are rejected without leaving f
 
 test('a valid video upload round trips with byte range support', async (t) => {
   const { base } = await makeServer(t);
-  const auth = await login(base);
-  const response = await submit(base, auth, defaultFields({ summary: 'A short video statement recorded in Nairobi.', sourceUrl: '' }), [
+  const response = await submit(base, defaultFields({ summary: 'A short video statement recorded in Nairobi.', sourceUrl: '' }), [
     { buffer: MP4, type: 'video/mp4', name: 'clip.mp4' }
   ]);
   assert.equal(response.status, 201, await response.clone().text());
@@ -390,9 +431,8 @@ test('a valid video upload round trips with byte range support', async (t) => {
 
 test('records are append only and tampering breaks the seal and blocks media', async (t) => {
   const { base, config, app } = await makeServer(t);
-  const auth = await login(base);
-  const first = await (await submit(base, auth, defaultFields())).json();
-  const second = await (await submit(base, auth, defaultFields({ summary: 'A second verified statement for the chain.' }))).json();
+  const first = await (await submit(base)).json();
+  const second = await (await submit(base, defaultFields({ summary: 'A second verified statement for the chain.' }))).json();
   assert.equal(first.item.integrity.ok, true);
   assert.equal(second.item.integrity.ok, true);
   assert.notEqual(first.item.integrity.seal, second.item.integrity.seal);
@@ -404,6 +444,7 @@ test('records are append only and tampering breaks the seal and blocks media', a
   const direct = new DatabaseSync(dbPath);
   assert.throws(() => direct.prepare('UPDATE statements SET summary = ? WHERE id = ?').run('Rewritten', first.item.id), /append only/);
   assert.throws(() => direct.prepare('DELETE FROM statements WHERE id = ?').run(first.item.id), /append only/);
+  assert.throws(() => direct.prepare('DELETE FROM submission_guards').run(), /append only/);
   direct.exec('DROP TRIGGER statementsAreAppendOnlyUpdate');
   direct.prepare('UPDATE statements SET summary = ? WHERE id = ?').run('Rewritten by an intruder', first.item.id);
   direct.close();
@@ -460,22 +501,83 @@ test('video posters are sealed, verified and refused when tampered', async (t) =
   assert.equal(broken.ok, false);
 });
 
-test('login attempts are rate limited and static path tricks do not expose files', async (t) => {
-  const { base } = await makeServer(t);
-  for (let attempt = 0; attempt < 6; attempt += 1) {
-    const response = await fetch(`${base}/api/session`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ key: `wrong_key_${attempt}` })
-    });
-    assert.equal(response.status, 401);
+test('the same network cannot publish the same statement twice and no raw address is stored', async (t) => {
+  const { base, config, app } = await makeServer(t, { trustProxy: true });
+  const ipA = { 'X-Forwarded-For': '203.0.113.9' };
+  const ipB = { 'X-Forwarded-For': '198.51.100.4' };
+
+  const first = await submit(base, defaultFields(), undefined, ipA);
+  assert.equal(first.status, 201);
+  const created = await first.json();
+  assert.equal(app.repo.count(), 1);
+
+  const duplicate = await submit(base, defaultFields(), undefined, ipA);
+  assert.equal(duplicate.status, 409);
+  assert.equal((await duplicate.json()).error.code, 'DUPLICATE_SUBMISSION');
+
+  const markupVariant = await submit(base, defaultFields({
+    summary: '  <b>Leaders must listen to the young people of Kenya.</b>  '
+  }), undefined, ipA);
+  assert.equal(markupVariant.status, 409);
+  assert.equal((await markupVariant.json()).error.code, 'DUPLICATE_SUBMISSION');
+
+  const uploadsAfterDuplicate = await fsp.readdir(path.join(config.dataDir, 'uploads'));
+  assert.equal(uploadsAfterDuplicate.length, 1);
+  assert.deepEqual(await fsp.readdir(path.join(config.dataDir, 'tmp')), []);
+
+  const invalid = await submit(base, defaultFields({ summary: '<b></b>', speaker: 'Another Speaker' }), undefined, ipA);
+  assert.equal(invalid.status, 422);
+  const corrected = await submit(base, defaultFields({ summary: 'A corrected statement from the same network.' }), undefined, ipA);
+  assert.equal(corrected.status, 201);
+
+  const sameContentOtherNetwork = await submit(base, defaultFields(), undefined, ipB);
+  assert.equal(sameContentOtherNetwork.status, 201);
+
+  const empty = await submit(base, defaultFields({ summary: 'A statement without media should not use a guard.' }), [], ipA);
+  assert.equal(empty.status, 422);
+  assert.equal(app.repo.count(), 3);
+
+  const integrity = await (await fetch(`${base}/api/integrity`)).json();
+  assert.deepEqual({ ok: integrity.ok, records: integrity.records, filesChecked: integrity.filesChecked }, { ok: true, records: 3, filesChecked: 3 });
+
+  const direct = new DatabaseSync(path.join(config.dataDir, 'sauti.db'));
+  const guards = direct.prepare('SELECT ipHash, fingerprint, statementId FROM submission_guards').all();
+  direct.close();
+  assert.equal(guards.length, 3);
+  for (const guard of guards) {
+    assert.match(guard.ipHash, /^[a-f0-9]{64}$/);
+    assert.match(guard.fingerprint, /^[a-f0-9]{64}$/);
+    assert.equal(guard.ipHash.includes('203.0.113.9'), false);
+    assert.equal(guard.ipHash.includes('198.51.100.4'), false);
+    assert.match(guard.statementId, /^st_[a-f0-9]{24}$/);
   }
-  const limited = await fetch(`${base}/api/session`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ key: ADMIN_KEY })
-  });
+  assert.equal(created.item.id, guards.find((guard) => guard.statementId === created.item.id).statementId);
+});
+
+test('forwarded address headers are ignored unless proxy trust is enabled', async (t) => {
+  const { base, config } = await makeServer(t, { trustProxy: false });
+  const first = await submit(base, defaultFields(), undefined, { 'X-Forwarded-For': '203.0.113.10' });
+  assert.equal(first.status, 201);
+  const spoofed = await submit(base, defaultFields(), undefined, { 'X-Forwarded-For': '203.0.113.11', 'X-Real-IP': '203.0.113.12' });
+  assert.equal(spoofed.status, 409);
+  assert.equal((await spoofed.json()).error.code, 'DUPLICATE_SUBMISSION');
+
+  const direct = new DatabaseSync(path.join(config.dataDir, 'sauti.db'));
+  const guards = direct.prepare('SELECT ipHash FROM submission_guards').all();
+  direct.close();
+  assert.equal(guards.length, 1);
+  assert.equal(guards[0].ipHash.includes('203.0.113.10'), false);
+});
+
+test('uploads are rate limited per client and static path tricks do not expose files', async (t) => {
+  const { base } = await makeServer(t, { uploadLimitPerHour: 2 });
+  const first = await submit(base, defaultFields({ summary: 'Rate limit statement number one.' }));
+  assert.equal(first.status, 201);
+  const second = await submit(base, defaultFields({ summary: 'Rate limit statement number two.' }));
+  assert.equal(second.status, 201);
+  const limited = await submit(base, defaultFields({ summary: 'Rate limit statement number three.' }));
   assert.equal(limited.status, 429);
+  assert.equal((await limited.json()).error.code, 'RATE_LIMITED');
   assert.ok(Number(limited.headers.get('retry-after')) > 0);
 
   for (const pathName of ['/.env', '/../.env', '/fonts/../server.js', '/api/statements/../../etc/passwd', '/api/media/not_a_media_id']) {
@@ -483,12 +585,5 @@ test('login attempts are rate limited and static path tricks do not expose files
     assert.ok([404, 400].includes(response.status), `${pathName} returned ${response.status}`);
     const text = await response.text();
     assert.equal(text.includes('APP_SECRET'), false);
-    assert.equal(text.includes('ADMIN_KEY'), false);
   }
-  const wrongType = await fetch(`${base}/api/session`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'text/plain' },
-    body: '{"key":"x"}'
-  });
-  assert.equal(wrongType.status, 415);
 });

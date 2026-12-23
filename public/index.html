@@ -273,7 +273,7 @@
             <span class="trustCardIcon" dataIcon="fileText" aria-hidden="true"></span>
             <div>
               <h3>Text is never trusted</h3>
-              <p>Summaries and names are stripped of markup, control characters and direction tricks, then rendered only as text. The upload desk is separate, authenticated and rate limited.</p>
+              <p>Summaries and names are stripped of markup, control characters and direction tricks, then rendered only as text. The public upload desk is rate limited and checked before anything is sealed.</p>
             </div>
           </div>
         </div>
@@ -316,8 +316,16 @@
         <h4>How we hold it</h4>
         <span>Append only records</span>
         <span>Validated uploads</span>
-        <span>Sanitised text</span>
+        <span>One copy per network</span>
         <span>No third party trackers</span>
+      </div>
+      <div class="footerColumn">
+        <h4>Open source</h4>
+        <p class="footerBlurb">This archive is open source. Report a problem or help improve it on GitHub.</p>
+        <a id="githubRepoLink" rel="noopener noreferrer" hidden>Source code</a>
+        <a id="githubIssuesLink" rel="noopener noreferrer" hidden>Report an issue</a>
+        <a id="githubContributingLink" rel="noopener noreferrer" hidden>Contributing guide</a>
+        <span id="githubPendingNote">Repository links are being set up.</span>
       </div>
     </div>
     <div class="container footerBase">
@@ -335,47 +343,20 @@
     </div>
   </dialog>
 
-  <dialog class="modal deskModal" id="deskDialog" aria-label="Protected upload desk">
+  <dialog class="modal deskModal" id="deskDialog" aria-label="Public upload desk">
     <div class="deskWrap">
       <button class="modalClose" id="deskClose" type="button" aria-label="Close upload desk">
         <span dataIcon="close" aria-hidden="true"></span>
       </button>
       <div class="deskShell">
 
-      <div class="deskLogin" id="deskLogin">
-        <div class="deskLoginTop" aria-hidden="true"><span></span><span></span><span></span></div>
-        <div class="deskLoginInner">
-          <div class="loginIcon" aria-hidden="true"><span dataIcon="lock"></span></div>
-          <p class="eyebrow"><span class="eyebrowDot green"></span> Protected upload desk</p>
-          <h2>Add to the public record.</h2>
-          <p class="loginLead">Only the archivist can publish. Sign in with your access key to submit a statement with its evidence, speaker, affiliation, place and date.</p>
-          <form class="loginForm" id="loginForm" novalidate>
-            <label class="fieldLabel" for="accessKey">Access key</label>
-            <div class="keyWrap">
-              <input id="accessKey" name="accessKey" type="password" autocomplete="current-password" maxlength="512" placeholder="Enter your private access key" required>
-              <button class="keyReveal" id="keyReveal" type="button" aria-label="Show access key" aria-pressed="false"><span dataIcon="eye" aria-hidden="true"></span></button>
-            </div>
-            <p class="formError" id="loginError" role="alert" hidden></p>
-            <button class="button buttonInk buttonWide" id="loginButton" type="submit">
-              <span class="buttonIcon" dataIcon="lock" aria-hidden="true"></span>
-              <span id="loginButtonText">Unlock the upload desk</span>
-            </button>
-          </form>
-          <div class="securityNote">
-            <span dataIcon="shield" aria-hidden="true"></span>
-            <p><strong>Every submission is checked.</strong> Entries are permanent, so check the facts, source and evidence before publishing.</p>
-          </div>
-        </div>
-      </div>
-
-      <div class="deskUpload" id="deskUpload" hidden>
+      <div class="deskUpload" id="deskUpload">
         <div class="deskUploadHead">
           <div>
-            <p class="eyebrow"><span class="eyebrowDot green"></span> Signed in as archivist</p>
-            <h2>Publish a statement</h2>
-            <p class="loginLead">Add the evidence and a plain summary. Once published, the entry is sealed and cannot be edited or deleted.</p>
+            <p class="eyebrow"><span class="eyebrowDot green"></span> Public upload desk</p>
+            <h2>Add to the public record</h2>
+            <p class="loginLead">Every Kenyan can submit a sourced statement. Add the evidence and a plain summary. Once published, the entry is sealed and cannot be edited or deleted.</p>
           </div>
-          <button class="textButton" id="signOutButton" type="button">Sign out</button>
         </div>
 
         <form class="uploadForm" id="uploadForm" novalidate>
@@ -470,6 +451,10 @@
               <span id="publishButtonText">Publish to the record</span>
             </button>
             <p class="formFine">By publishing you add a permanent entry to the public archive. There is no edit or delete control.</p>
+            <div class="securityNote">
+              <span dataIcon="shield" aria-hidden="true"></span>
+              <p><strong>One copy per network.</strong> The same entry cannot be submitted twice from the same connection. Your address is never stored, only a keyed fingerprint. Every submission is rate limited and checked before sealing.</p>
+            </div>
           </div>
         </form>
       </div>

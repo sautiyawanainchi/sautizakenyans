@@ -8,7 +8,7 @@ try {
   config = readConfig();
 } catch (error) {
   console.error(`Sauti ya Wananchi cannot start: ${error.message}`);
-  console.error('Create .env from env.example and set strong random ADMIN_KEY and APP_SECRET values.');
+  console.error('Create .env from env.example and set a strong random APP_SECRET value.');
   process.exit(1);
 }
 
@@ -27,7 +27,7 @@ app.server.listen(config.port, config.host, () => {
   const shownHost = config.host === '0.0.0.0' || config.host === '::' ? 'localhost' : config.host;
   console.log(`Sauti ya Wananchi is listening at http://${shownHost}:${config.port}`);
   console.log(`Data directory: ${config.dataDir}`);
-  console.log('Upload desk: use the ADMIN_KEY from your private .env file.');
+  console.log('Upload desk: open to the public. Duplicate submissions from the same network are refused.');
 });
 
 let shuttingDown = false;

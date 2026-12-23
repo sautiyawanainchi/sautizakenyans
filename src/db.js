@@ -2,9 +2,33 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
-import { randomId, safeEqualHex, escapeLike } from './security.js';
+import { HttpError, randomId, safeEqualHex, escapeLike } from './security.js';
 
 const GENESIS_HASH = '0'.repeat(64);
+const HEX_64 = /^[a-f0-9]{64}$/;
+
+function submissionFingerprint(fields, incomingMedia) {
+  const media = incomingMedia
+    .map((item) => ({ kind: item.kind, size: item.size, sha256: item.sha256 }))
+    .sort((left, right) => {
+      if (left.sha256 !== right.sha256) return left.sha256 < right.sha256 ? -1 : 1;
+      return left.kind.localeCompare(right.kind) || left.size - right.size;
+    });
+  return crypto
+    .createHash('sha256')
+    .update(JSON.stringify({
+      version: 1,
+      summary: fields.summary,
+      speaker: fields.speaker,
+      party: fields.party,
+      partyName: fields.partyName,
+      location: fields.location,
+      saidOn: fields.saidOn,
+      sourceUrl: fields.sourceUrl || '',
+      media
+    }))
+    .digest('hex');
+}
 
 function recordHash(prevHash, row, media, secret) {
   const body = JSON.stringify({
@@ -119,6 +143,15 @@ export function createRepository({ dataDir, appSecret }) {
     CREATE INDEX IF NOT EXISTS statementsByDate ON statements (saidOn DESC, seq DESC);
     CREATE INDEX IF NOT EXISTS mediaByStatement ON media (statementId, sortOrder);
 
+    CREATE TABLE IF NOT EXISTS submission_guards (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      ipHash TEXT NOT NULL CHECK (length(ipHash) = 64),
+      fingerprint TEXT NOT NULL CHECK (length(fingerprint) = 64),
+      statementId TEXT NOT NULL UNIQUE REFERENCES statements(id) ON DELETE RESTRICT,
+      createdAt TEXT NOT NULL,
+      UNIQUE (ipHash, fingerprint)
+    );
+
     CREATE TRIGGER IF NOT EXISTS statementsAreAppendOnlyUpdate
     BEFORE UPDATE ON statements
     BEGIN
@@ -141,6 +174,18 @@ export function createRepository({ dataDir, appSecret }) {
     BEFORE DELETE ON media
     BEGIN
       SELECT RAISE(ABORT, 'media is append only');
+    END;
+
+    CREATE TRIGGER IF NOT EXISTS submissionGuardsAreAppendOnlyUpdate
+    BEFORE UPDATE ON submission_guards
+    BEGIN
+      SELECT RAISE(ABORT, 'submission guards are append only');
+    END;
+
+    CREATE TRIGGER IF NOT EXISTS submissionGuardsAreAppendOnlyDelete
+    BEFORE DELETE ON submission_guards
+    BEGIN
+      SELECT RAISE(ABORT, 'submission guards are append only');
     END;
   `);
 
@@ -166,6 +211,11 @@ export function createRepository({ dataDir, appSecret }) {
     all: db.prepare('SELECT * FROM media ORDER BY statementId ASC, sortOrder ASC, id ASC')
   };
 
+  const guards = {
+    find: db.prepare('SELECT statementId, createdAt FROM submission_guards WHERE ipHash = ? AND fingerprint = ?'),
+    insert: db.prepare('INSERT INTO submission_guards (ipHash, fingerprint, statementId, createdAt) VALUES (?, ?, ?, ?)')
+  };
+
   function attachMedia(rows) {
     if (rows.length === 0) return [];
     const placeholders = rows.map(() => '?').join(', ');
@@ -177,7 +227,7 @@ export function createRepository({ dataDir, appSecret }) {
     return rows.map((row) => publicStatement(row, grouped.get(row.id) || []));
   }
 
-  function insertStatement(fields, incomingMedia) {
+  function insertStatement(fields, incomingMedia, options = {}) {
     if (!Array.isArray(incomingMedia) || incomingMedia.length < 1 || incomingMedia.length > 4) {
       throw new Error('Between one and four media items are required.');
     }
@@ -187,6 +237,12 @@ export function createRepository({ dataDir, appSecret }) {
     if (mediaKind === 'video' && incomingMedia.length !== 1) {
       throw new Error('A video record holds exactly one video.');
     }
+
+    const ipHash = options.ipHash === undefined ? null : options.ipHash;
+    if (ipHash !== null && (typeof ipHash !== 'string' || !HEX_64.test(ipHash))) {
+      throw new Error('Submission guard requires a hashed client address.');
+    }
+    const fingerprint = ipHash ? submissionFingerprint(fields, incomingMedia) : null;
 
     const id = randomId('st', 12);
     const createdAt = new Date().toISOString();
@@ -221,6 +277,13 @@ export function createRepository({ dataDir, appSecret }) {
 
     db.exec('BEGIN IMMEDIATE');
     try {
+      if (ipHash && guards.find.get(ipHash, fingerprint)) {
+        throw new HttpError(
+          409,
+          'DUPLICATE_SUBMISSION',
+          'This exact submission was already received from your network. Only one copy is kept in the archive.'
+        );
+      }
       const previous = statements.last.get();
       const prevHash = previous ? previous.recordHash : GENESIS_HASH;
       const hash = recordHash(prevHash, row, storedMedia, appSecret);
@@ -236,6 +299,7 @@ export function createRepository({ dataDir, appSecret }) {
           item.posterSha256, item.posterSize, item.sortOrder, item.createdAt
         );
       }
+      if (ipHash) guards.insert.run(ipHash, fingerprint, row.id, createdAt);
       db.exec('COMMIT');
       return {
         ...publicStatement({ ...row, seq: null, prevHash, recordHash: hash }, storedMedia),

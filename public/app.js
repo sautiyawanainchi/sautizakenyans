@@ -37,8 +37,8 @@ const PARTY_CLASSES = {
 
 const PARTY_SLUGS = new Set(Object.keys(PARTY_CLASSES));
 const ALLOWED_FILE_TYPES = new Set(['video/mp4', 'video/webm', 'image/jpeg', 'image/png', 'image/webp']);
-const MAX_VIDEO_BYTES = 80 * 1024 * 1024;
-const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
+const DEFAULT_MAX_VIDEO_BYTES = 80 * 1024 * 1024;
+const DEFAULT_MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 const MAX_FILES = 4;
 const PAGE_SIZE = 6;
 const MIN_DATE = '2024-06-01';
@@ -52,7 +52,8 @@ const state = {
   loading: false,
   loadingMore: false,
   abortController: null,
-  csrf: null,
+  maxVideoBytes: DEFAULT_MAX_VIDEO_BYTES,
+  maxImageBytes: DEFAULT_MAX_IMAGE_BYTES,
   selectedFiles: [],
   previewUrls: [],
   verifyBusy: false
@@ -151,7 +152,8 @@ function formatChecked(iso) {
 function formatBytes(bytes) {
   if (bytes >= 1024 * 1024) {
     const value = bytes / (1024 * 1024);
-    return `${value >= 10 ? value.toFixed(0) : value.toFixed(1)} MB`;
+    const text = Number.isInteger(value) ? value.toFixed(0) : value < 10 ? value.toFixed(1) : value.toFixed(0);
+    return `${text} MB`;
   }
   if (bytes >= 1024) return `${Math.round(bytes / 1024)} KB`;
   return `${bytes} bytes`;
@@ -706,139 +708,50 @@ function showToast(message, isError = false) {
   }, 3800);
 }
 
-/* Desk: login and session */
-function setLoginError(message) {
-  els.loginError.textContent = message;
-  els.loginError.hidden = false;
-}
-
-function clearLoginError() {
-  els.loginError.hidden = true;
-  els.loginError.textContent = '';
-  els.accessKey.classList.remove('isInvalid');
-}
-
-function setLoginBusy(active) {
-  els.loginButton.disabled = active;
-  els.accessKey.disabled = active;
-  els.loginButtonText.textContent = active ? 'Checking access key...' : 'Unlock the upload desk';
-}
-
-function setDeskView(view) {
-  const upload = view === 'upload';
-  els.deskLogin.hidden = upload;
-  els.deskUpload.hidden = !upload;
-  if (!upload) {
-    els.deskDialog.setAttribute('aria-label', 'Protected upload desk sign in');
-  } else {
-    els.deskDialog.setAttribute('aria-label', 'Publish a statement');
-  }
-}
-
-async function refreshSession() {
-  try {
-    const session = await fetchJson('/api/session');
-    state.csrf = session.authenticated ? session.csrf : null;
-  } catch {
-    /* Keep the page usable even if the session probe fails. */
-  }
-}
-
-async function openDesk() {
-  clearLoginError();
+/* Public desk and site configuration */
+function openDesk() {
   clearUploadError();
-  if (state.csrf) {
-    setDeskView('upload');
-  } else {
-    setDeskView('login');
-  }
   openDialog(els.deskDialog);
-  if (!state.csrf) {
-    setTimeout(() => els.accessKey.focus(), 40);
-    try {
-      const session = await fetchJson('/api/session');
-      if (session.authenticated) {
-        state.csrf = session.csrf;
-        if (els.deskDialog.open) {
-          setDeskView('upload');
-          setTimeout(() => els.summary.focus(), 40);
-        }
-      }
-    } catch {
-      /* The sign in form remains available. */
-    }
-  } else {
-    setTimeout(() => els.summary.focus(), 40);
-  }
+  setTimeout(() => els.summary.focus(), 40);
 }
 
-async function handleLogin(event) {
-  event.preventDefault();
-  clearLoginError();
-  const key = els.accessKey.value;
-  if (!key.trim()) {
-    els.accessKey.classList.add('isInvalid');
-    setLoginError('Enter the access key to continue.');
-    els.accessKey.focus();
-    return;
+function applySiteConfig(data) {
+  if (!data || typeof data !== 'object') return;
+  if (Number.isFinite(data.maxVideoBytes) && data.maxVideoBytes > 0) state.maxVideoBytes = data.maxVideoBytes;
+  if (Number.isFinite(data.maxImageBytes) && data.maxImageBytes > 0) state.maxImageBytes = data.maxImageBytes;
+  if (els.fileLimits) {
+    els.fileLimits.textContent = `MP4 or WebM up to ${formatBytes(state.maxVideoBytes)}. JPEG, PNG or WebP up to ${formatBytes(state.maxImageBytes)} each.`;
   }
-  if (key.length > 512) {
-    els.accessKey.classList.add('isInvalid');
-    setLoginError('That access key is too long.');
-    els.accessKey.focus();
-    return;
+  if (els.dropHint) {
+    els.dropHint.textContent = `One video up to ${formatBytes(state.maxVideoBytes)} or up to four images`;
   }
-  setLoginBusy(true);
-  try {
-    const data = await fetchJson('/api/session', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ key })
-    });
-    state.csrf = data.csrf;
-    els.accessKey.value = '';
-    setDeskView('upload');
-    showToast('Upload desk unlocked.');
-    setTimeout(() => els.summary.focus(), 40);
-  } catch (error) {
-    els.accessKey.classList.add('isInvalid');
-    setLoginError(error.message || 'That access key is not correct.');
-    els.accessKey.focus();
-    els.accessKey.select();
-  } finally {
-    setLoginBusy(false);
+  const links = [
+    [els.githubRepoLink, data.githubUrl],
+    [els.githubIssuesLink, data.issuesUrl],
+    [els.githubContributingLink, data.contributingUrl]
+  ];
+  let linked = false;
+  for (const [node, url] of links) {
+    if (!node) continue;
+    if (typeof url === 'string' && /^https:\/\/github\.com\//.test(url)) {
+      node.href = url;
+      node.hidden = false;
+      linked = true;
+    } else {
+      node.removeAttribute('href');
+      node.hidden = true;
+    }
   }
+  if (els.githubPendingNote) els.githubPendingNote.hidden = linked;
 }
 
-async function handleSignOut() {
-  clearUploadError();
-  els.signOutButton.disabled = true;
+async function loadSiteConfig() {
   try {
-    if (state.csrf) {
-      await fetch('/api/session', {
-        method: 'DELETE',
-        credentials: 'same-origin',
-        headers: { 'X-CSRF-Token': state.csrf }
-      });
-    }
+    const data = await fetchJson('/api/config');
+    applySiteConfig(data);
   } catch {
-    /* The local session is cleared below regardless. */
-  } finally {
-    state.csrf = null;
-    els.signOutButton.disabled = false;
-    setDeskView('login');
-    clearLoginError();
-    showToast('Signed out of the upload desk.');
-    setTimeout(() => els.accessKey.focus(), 40);
+    /* Defaults keep the page usable if configuration cannot be read. */
   }
-}
-
-function toggleKeyVisibility() {
-  const show = els.accessKey.type === 'password';
-  els.accessKey.type = show ? 'text' : 'password';
-  els.keyReveal.setAttribute('aria-pressed', show ? 'true' : 'false');
-  els.keyReveal.setAttribute('aria-label', show ? 'Hide access key' : 'Show access key');
-  setIcon(els.keyReveal.firstElementChild, show ? 'eyeOff' : 'eye');
 }
 
 /* Desk: upload form */
@@ -1002,10 +915,10 @@ function addFiles(fileList) {
       break;
     }
     const isVideo = file.type.startsWith('video/');
-    if (file.size > (isVideo ? MAX_VIDEO_BYTES : MAX_IMAGE_BYTES)) {
+    if (file.size > (isVideo ? state.maxVideoBytes : state.maxImageBytes)) {
       problem = isVideo
-        ? `"${file.name}" is larger than the 80 MB video limit.`
-        : `"${file.name}" is larger than the 8 MB image limit.`;
+        ? `"${file.name}" is larger than the ${formatBytes(state.maxVideoBytes)} video limit.`
+        : `"${file.name}" is larger than the ${formatBytes(state.maxImageBytes)} image limit.`;
       break;
     }
   }
@@ -1043,7 +956,6 @@ function resetUploadForm() {
 
 function setSubmitting(active) {
   els.publishButton.disabled = active;
-  els.signOutButton.disabled = active;
   els.deskClose.disabled = active;
   els.publishButtonText.textContent = active ? 'Publishing...' : 'Publish to the record';
   if (active) {
@@ -1061,9 +973,7 @@ function sendUpload(formData) {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open('POST', '/api/statements');
-    xhr.withCredentials = true;
     xhr.timeout = 180000;
-    xhr.setRequestHeader('X-CSRF-Token', state.csrf || '');
 
     xhr.upload.addEventListener('progress', (event) => {
       if (!event.lengthComputable) return;
@@ -1125,14 +1035,8 @@ async function handleUploadSubmit(event) {
     loadStatements({ reset: true, updateFeature: true });
   } catch (error) {
     setSubmitting(false);
-    if (error.status === 401 || error.code === 'CSRF_FAILED') {
-      state.csrf = null;
-      setDeskView('login');
-      setLoginError('Your session expired. Sign in again to publish your draft.');
-      setTimeout(() => els.accessKey.focus(), 40);
-    } else {
-      showUploadError(error.message || 'The statement could not be published.', error.status === 413 ? els.dropzone : null);
-    }
+    showUploadError(error.message || 'The statement could not be published.', error.status === 413 ? els.dropzone : null);
+    els.uploadError.scrollIntoView({ block: 'center', behavior: 'smooth' });
   }
 }
 
@@ -1221,11 +1125,6 @@ function bindEvents() {
     if (!els.publishButton.disabled) els.deskDialog.close();
   });
 
-  els.loginForm.addEventListener('submit', handleLogin);
-  els.accessKey.addEventListener('input', clearLoginError);
-  els.keyReveal.addEventListener('click', toggleKeyVisibility);
-  els.signOutButton.addEventListener('click', handleSignOut);
-
   els.uploadForm.addEventListener('submit', handleUploadSubmit);
   els.uploadForm.addEventListener('input', (event) => {
     if (event.target && event.target.classList) clearFieldInvalid(event.target);
@@ -1282,12 +1181,12 @@ function init() {
     'clearFilters', 'resultSummary', 'cardsGrid', 'emptyState', 'emptyTitle', 'emptyText', 'emptyClear',
     'loadMore', 'verifyResult', 'verifyIcon', 'verifyTitleText', 'verifyDetail', 'verifyButton', 'verifyButtonText',
     'detailDialog', 'detailClose', 'detailContent',
-    'deskDialog', 'deskClose', 'deskLogin', 'deskUpload', 'loginForm', 'accessKey', 'keyReveal',
-    'loginError', 'loginButton', 'loginButtonText', 'signOutButton',
+    'deskDialog', 'deskClose', 'deskUpload',
     'uploadForm', 'summary', 'summaryCount', 'speaker', 'party', 'partyOtherWrap', 'partyOther',
-    'location', 'saidOn', 'sourceUrl', 'dropzone', 'fileInput', 'filePreview', 'attest',
+    'location', 'saidOn', 'sourceUrl', 'dropzone', 'fileInput', 'dropHint', 'fileLimits', 'filePreview', 'attest',
     'uploadError', 'uploadProgress', 'uploadProgressText', 'uploadProgressBar', 'uploadProgressPercent',
-    'publishButton', 'publishButtonText', 'toast', 'toastText', 'toastIcon'
+    'publishButton', 'publishButtonText', 'toast', 'toastText', 'toastIcon',
+    'githubRepoLink', 'githubIssuesLink', 'githubContributingLink', 'githubPendingNote'
   ];
   els = {};
   for (const id of ids) els[id] = getElement(id);
@@ -1300,7 +1199,7 @@ function init() {
   updateSummaryCount();
   syncFilterControls();
   bindEvents();
-  refreshSession();
+  loadSiteConfig();
   loadStatements({ reset: true, updateFeature: true });
 }
 

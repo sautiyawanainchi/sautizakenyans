@@ -2,23 +2,19 @@ import http from 'node:http';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
+import net from 'node:net';
+import crypto from 'node:crypto';
 import {
   HttpError,
   PARTIES,
   RateLimiter,
   randomId,
-  randomToken,
-  safeEqual,
-  safeEqualHex,
   sanitizeText,
   validateStatementFields
 } from './security.js';
 import { createRepository } from './db.js';
 import { parseUpload, removeTemporaryFiles, removeStoredFiles, verifyFile } from './uploads.js';
 
-const SESSION_TTL_MS = 8 * 60 * 60 * 1000;
-const MAX_SESSIONS = 200;
-const SESSION_COOKIE = 'sauti_session';
 const STATEMENT_ID = /^st_[a-f0-9]{24}$/;
 const MEDIA_ID = /^md_[a-f0-9]{24}$/;
 const MEDIA_POSTER_PATH = /^\/api\/media\/(md_[a-f0-9]{24})\/poster$/;
@@ -60,7 +56,7 @@ function sendJson(res, status, payload, extraHeaders = {}) {
     'Cache-Control': 'no-store',
     ...extraHeaders
   });
-  if (res.req.method === 'HEAD') res.end();
+  if (res.req && res.req.method === 'HEAD') res.end();
   else res.end(body);
 }
 
@@ -76,77 +72,8 @@ function sendText(res, status, text, extraHeaders = {}) {
     'Cache-Control': 'no-store',
     ...extraHeaders
   });
-  if (res.req.method === 'HEAD') res.end();
+  if (res.req && res.req.method === 'HEAD') res.end();
   else res.end(body);
-}
-
-function parseCookies(header) {
-  const result = Object.create(null);
-  if (typeof header !== 'string' || header.length > 8192) return result;
-  for (const part of header.split(';')) {
-    const separator = part.indexOf('=');
-    if (separator < 1) continue;
-    const key = part.slice(0, separator).trim();
-    const value = part.slice(separator + 1).trim();
-    if (!Object.hasOwn(result, key)) result[key] = value;
-  }
-  return result;
-}
-
-function readJsonBody(req, maxBytes = 8 * 1024) {
-  return new Promise((resolve, reject) => {
-    const contentType = String(req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
-    if (contentType !== 'application/json') {
-      reject(new HttpError(415, 'JSON_REQUIRED', 'Send this request as JSON.'));
-      return;
-    }
-    const declared = Number(req.headers['content-length']);
-    if (Number.isFinite(declared) && declared > maxBytes) {
-      reject(new HttpError(413, 'BODY_TOO_LARGE', 'The request body is too large.'));
-      return;
-    }
-    const chunks = [];
-    let total = 0;
-    let settled = false;
-    req.on('data', (chunk) => {
-      if (settled) return;
-      total += chunk.length;
-      if (total > maxBytes) {
-        settled = true;
-        reject(new HttpError(413, 'BODY_TOO_LARGE', 'The request body is too large.'));
-        return;
-      }
-      chunks.push(chunk);
-    });
-    req.on('end', () => {
-      if (settled) return;
-      settled = true;
-      if (total === 0) {
-        reject(new HttpError(400, 'EMPTY_BODY', 'A JSON body is required.'));
-        return;
-      }
-      try {
-        const value = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-        if (!value || typeof value !== 'object' || Array.isArray(value)) {
-          reject(new HttpError(400, 'INVALID_JSON', 'The JSON body must be an object.'));
-          return;
-        }
-        resolve(value);
-      } catch {
-        reject(new HttpError(400, 'INVALID_JSON', 'The JSON body could not be read.'));
-      }
-    });
-    req.on('aborted', () => {
-      if (settled) return;
-      settled = true;
-      reject(new HttpError(400, 'REQUEST_ABORTED', 'The request was interrupted.'));
-    });
-    req.on('error', () => {
-      if (settled) return;
-      settled = true;
-      reject(new HttpError(400, 'REQUEST_ABORTED', 'The request was interrupted.'));
-    });
-  });
 }
 
 function requestIsSameOrigin(req) {
@@ -164,6 +91,13 @@ function requestIsSameOrigin(req) {
   const site = req.headers['sec-fetch-site'];
   if (site && site !== 'same-origin' && site !== 'none') return false;
   return true;
+}
+
+function normalizeAddress(address) {
+  if (typeof address !== 'string') return 'unknown';
+  let value = address.trim();
+  if (value.startsWith('::ffff:') && net.isIPv4(value.slice(7))) value = value.slice(7);
+  return net.isIP(value) ? value : 'unknown';
 }
 
 function parseRange(header, size) {
@@ -191,20 +125,15 @@ function publicIntegrity(chain) {
 
 export function createApp(config) {
   const repo = createRepository({ dataDir: config.dataDir, appSecret: config.appSecret });
-  const sessions = new Map();
-  const loginLimiter = new RateLimiter();
   const uploadLimiter = new RateLimiter();
   const listLimiter = new RateLimiter();
   const integrityLimiter = new RateLimiter();
   const mediaLimiter = new RateLimiter();
   const mediaIntegrityCache = new Map();
+  const uploadLimitPerHour = config.uploadLimitPerHour || 30;
 
   const sweep = setInterval(() => {
     const now = Date.now();
-    for (const [token, session] of sessions) {
-      if (session.expiresAt <= now) sessions.delete(token);
-    }
-    loginLimiter.prune(now);
     uploadLimiter.prune(now);
     listLimiter.prune(now);
     integrityLimiter.prune(now);
@@ -213,67 +142,28 @@ export function createApp(config) {
   sweep.unref();
 
   function clientIp(req) {
-    return req.socket.remoteAddress || 'unknown';
+    if (config.trustProxy) {
+      const real = req.headers['x-real-ip'];
+      if (typeof real === 'string') {
+        const parsed = normalizeAddress(real);
+        if (parsed !== 'unknown') return parsed;
+      }
+      const forwarded = req.headers['x-forwarded-for'];
+      if (typeof forwarded === 'string' && forwarded.length <= 1024) {
+        const first = forwarded.split(',')[0].trim();
+        const parsed = normalizeAddress(first);
+        if (parsed !== 'unknown') return parsed;
+      }
+    }
+    const remote = req.socket && req.socket.remoteAddress ? req.socket.remoteAddress : 'unknown';
+    return normalizeAddress(remote);
   }
 
-  function isSecureRequest(req) {
-    return Boolean(req.socket.encrypted) || config.secureCookies;
-  }
-
-  function currentSession(req) {
-    const cookies = parseCookies(req.headers.cookie);
-    const token = cookies[SESSION_COOKIE];
-    if (!token || !/^[a-f0-9]{64}$/.test(token)) return null;
-    const session = sessions.get(token);
-    if (!session) return null;
-    if (session.expiresAt <= Date.now()) {
-      sessions.delete(token);
-      return null;
-    }
-    return { token, ...session };
-  }
-
-  function cookieHeader(req, token, maxAgeSeconds) {
-    const parts = [
-      `${SESSION_COOKIE}=${token}`,
-      'Path=/',
-      'HttpOnly',
-      'SameSite=Strict',
-      `Max-Age=${maxAgeSeconds}`
-    ];
-    if (isSecureRequest(req)) parts.push('Secure');
-    return parts.join('; ');
-  }
-
-  function issueSession(req, res) {
-    const now = Date.now();
-    for (const [token, session] of sessions) {
-      if (session.expiresAt <= now) sessions.delete(token);
-    }
-    while (sessions.size >= MAX_SESSIONS) {
-      const oldest = sessions.keys().next().value;
-      if (oldest === undefined) break;
-      sessions.delete(oldest);
-    }
-    const token = randomToken(32);
-    const session = { csrf: randomToken(32), expiresAt: now + SESSION_TTL_MS };
-    sessions.set(token, session);
-    res.setHeader('Set-Cookie', cookieHeader(req, token, Math.floor(SESSION_TTL_MS / 1000)));
-    return session;
-  }
-
-  function requireSession(req, res) {
-    const session = currentSession(req);
-    if (!session) {
-      sendError(res, 401, 'AUTH_REQUIRED', 'Sign in to the upload desk first.', { Connection: 'close' });
-      return null;
-    }
-    const supplied = req.headers['x-csrf-token'];
-    if (typeof supplied !== 'string' || !safeEqual(supplied, session.csrf)) {
-      sendError(res, 403, 'CSRF_FAILED', 'The security token for this session is missing or invalid.');
-      return null;
-    }
-    return session;
+  function hashClientIp(ip) {
+    return crypto
+      .createHmac('sha256', config.appSecret)
+      .update(`sauti.ip.v1\n${ip}`)
+      .digest('hex');
   }
 
   function enforceLimit(req, res, limiter, limit, windowMs, message) {
@@ -369,19 +259,31 @@ export function createApp(config) {
     sendJson(res, 200, { item });
   }
 
+  function handleConfig(req, res) {
+    const githubUrl = config.githubUrl || null;
+    sendJson(res, 200, {
+      githubUrl,
+      issuesUrl: githubUrl ? `${githubUrl}/issues` : null,
+      contributingUrl: githubUrl ? `${githubUrl}/blob/main/CONTRIBUTING.md` : null,
+      maxVideoBytes: Math.min(config.maxVideoBytes, config.maxRequestBytes),
+      maxImageBytes: Math.min(config.maxImageBytes, config.maxRequestBytes),
+      maxRequestBytes: config.maxRequestBytes
+    });
+  }
+
   async function handleCreate(req, res) {
     if (!requestIsSameOrigin(req)) {
       req.resume();
       sendError(res, 403, 'ORIGIN_REJECTED', 'This request did not come from the archive.', { Connection: 'close' });
       return;
     }
-    const session = requireSession(req, res);
-    if (!session) {
+    const ip = clientIp(req);
+    const limited = uploadLimiter.consume(ip, uploadLimitPerHour, 60 * 60 * 1000);
+    if (!limited.allowed) {
       req.resume();
-      return;
-    }
-    if (!enforceLimit(req, res, uploadLimiter, 30, 60 * 60 * 1000, 'The upload desk has received too many submissions. Try again later.')) {
-      req.resume();
+      sendError(res, 429, 'RATE_LIMITED', 'The upload desk has received too many submissions from your network. Try again later.', {
+        'Retry-After': String(limited.retryAfter)
+      });
       return;
     }
     const contentType = String(req.headers['content-type'] || '').toLowerCase();
@@ -391,17 +293,12 @@ export function createApp(config) {
       return;
     }
 
-    let parsed;
-    try {
-      parsed = await parseUpload(req, {
-        tempDir: repo.tempDir,
-        maxVideoBytes: config.maxVideoBytes,
-        maxImageBytes: config.maxImageBytes,
-        maxRequestBytes: config.maxRequestBytes
-      });
-    } catch (error) {
-      throw error;
-    }
+    const parsed = await parseUpload(req, {
+      tempDir: repo.tempDir,
+      maxVideoBytes: config.maxVideoBytes,
+      maxImageBytes: config.maxImageBytes,
+      maxRequestBytes: config.maxRequestBytes
+    });
 
     const files = parsed.files;
     const movedPaths = [];
@@ -423,7 +320,7 @@ export function createApp(config) {
           diskName
         });
       }
-      const item = repo.insertStatement(fields, prepared);
+      const item = repo.insertStatement(fields, prepared, { ipHash: hashClientIp(ip) });
       stored = true;
       sendJson(res, 201, { item }, { Location: `/api/statements/${item.id}` });
     } finally {
@@ -594,14 +491,14 @@ export function createApp(config) {
     res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
     res.setHeader('Content-Security-Policy', PAGE_CSP);
     res.setHeader('X-Request-Id', requestId);
-    if (config.secureCookies) {
+    if (config.hsts) {
       res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
     }
 
     const method = req.method || 'GET';
-    if (method !== 'GET' && method !== 'HEAD' && method !== 'POST' && method !== 'DELETE') {
+    if (method !== 'GET' && method !== 'HEAD' && method !== 'POST') {
       req.resume();
-      sendError(res, 405, 'METHOD_NOT_ALLOWED', 'That method is not supported.', { Allow: 'GET, HEAD, POST, DELETE' });
+      sendError(res, 405, 'METHOD_NOT_ALLOWED', 'That method is not supported.', { Allow: 'GET, HEAD, POST' });
       return;
     }
     if (typeof req.url !== 'string' || req.url.length > 4096) {
@@ -619,56 +516,12 @@ export function createApp(config) {
     }
     const pathname = url.pathname;
 
-    if (pathname === '/api/session') {
-      if (method === 'GET' || method === 'HEAD') {
-        const session = currentSession(req);
-        sendJson(res, 200, session
-          ? { authenticated: true, csrf: session.csrf, expiresAt: new Date(session.expiresAt).toISOString() }
-          : { authenticated: false });
+    if (pathname === '/api/config') {
+      if (method !== 'GET' && method !== 'HEAD') {
+        sendError(res, 405, 'METHOD_NOT_ALLOWED', 'That method is not supported.', { Allow: 'GET, HEAD' });
         return;
       }
-      if (method === 'POST') {
-        if (!requestIsSameOrigin(req)) {
-          req.resume();
-          sendError(res, 403, 'ORIGIN_REJECTED', 'This request did not come from the archive.', { Connection: 'close' });
-          return;
-        }
-        const body = await readJsonBody(req);
-        const limited = loginLimiter.consume(clientIp(req), 6, 10 * 60 * 1000);
-        if (!limited.allowed) {
-          req.resume();
-          sendError(res, 429, 'RATE_LIMITED', 'Too many access attempts. Try again in a few minutes.', { 'Retry-After': String(limited.retryAfter), Connection: 'close' });
-          return;
-        }
-        const suppliedKey = typeof body.key === 'string' ? body.key : '';
-        if (suppliedKey.length < 1 || suppliedKey.length > 512 || !safeEqual(suppliedKey, config.adminKey)) {
-          sendError(res, 401, 'INVALID_KEY', 'That access key is not correct.');
-          return;
-        }
-        loginLimiter.reset(clientIp(req));
-        const session = issueSession(req, res);
-        sendJson(res, 200, {
-          authenticated: true,
-          csrf: session.csrf,
-          expiresAt: new Date(session.expiresAt).toISOString()
-        });
-        return;
-      }
-      if (method === 'DELETE') {
-        if (!requestIsSameOrigin(req)) {
-          req.resume();
-          sendError(res, 403, 'ORIGIN_REJECTED', 'This request did not come from the archive.');
-          return;
-        }
-        const session = requireSession(req, res);
-        if (!session) return;
-        sessions.delete(session.token);
-        res.setHeader('Set-Cookie', cookieHeader(req, '', 0));
-        res.writeHead(204);
-        res.end();
-        return;
-      }
-      sendError(res, 405, 'METHOD_NOT_ALLOWED', 'That method is not supported.', { Allow: 'GET, POST, DELETE' });
+      handleConfig(req, res);
       return;
     }
 
@@ -732,9 +585,9 @@ export function createApp(config) {
     await handleStatic(req, res, pathname);
   }
 
-  const server = http.createServer((req, res) => {
+  function handler(req, res) {
     const requestId = randomId('req', 8);
-    handleRequest(req, res, requestId).catch((error) => {
+    return handleRequest(req, res, requestId).catch((error) => {
       if (res.headersSent) {
         res.destroy();
         return;
@@ -748,7 +601,9 @@ export function createApp(config) {
       console.error(`[${requestId}] Request failed:`, error);
       sendError(res, 500, 'INTERNAL_ERROR', 'Something went wrong on the archive server.');
     });
-  });
+  }
+
+  const server = http.createServer(handler);
   server.requestTimeout = 120 * 1000;
   server.headersTimeout = 15 * 1000;
   server.keepAliveTimeout = 5000;
@@ -756,9 +611,9 @@ export function createApp(config) {
 
   return {
     server,
+    handler,
     repo,
     config,
-    sessions,
     close: async () => {
       clearInterval(sweep);
       await new Promise((resolve) => server.close(() => resolve()));

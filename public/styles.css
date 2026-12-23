@@ -1806,8 +1806,8 @@ video {
 
 .footerGrid {
   display: grid;
-  grid-template-columns: 1.5fr 0.75fr 0.85fr;
-  gap: 54px;
+  grid-template-columns: 1.5fr 0.75fr 0.85fr 1fr;
+  gap: 44px;
   padding: 62px 0 44px;
 }
 
@@ -1851,6 +1851,13 @@ video {
   font-weight: 800;
   letter-spacing: 0.15em;
   text-transform: uppercase;
+}
+
+.footerBlurb {
+  max-width: 240px;
+  color: #b5b9ad;
+  font-size: 0.82rem;
+  line-height: 1.6;
 }
 
 .footerColumn a,
@@ -2275,56 +2282,6 @@ video {
   background: var(--card);
 }
 
-.deskLogin {
-  background: var(--paper);
-}
-
-.deskLoginTop {
-  display: flex;
-  height: 8px;
-}
-
-.deskLoginTop span:nth-child(1) {
-  flex: 0 0 43%;
-  background: var(--ink);
-}
-
-.deskLoginTop span:nth-child(2) {
-  flex: 0 0 24%;
-  background: var(--red);
-}
-
-.deskLoginTop span:nth-child(3) {
-  flex: 1;
-  background: var(--green);
-}
-
-.deskLoginInner {
-  max-width: 570px;
-  margin: 0 auto;
-  padding: 44px 42px 46px;
-}
-
-.loginIcon {
-  display: grid;
-  place-items: center;
-  width: 58px;
-  height: 58px;
-  margin-bottom: 20px;
-  border-radius: 18px;
-  background: var(--ink);
-  color: var(--paper);
-  box-shadow: 5px 5px 0 var(--red);
-  transform: rotate(-3deg);
-}
-
-.loginIcon span {
-  display: inline-flex;
-  width: 25px;
-  height: 25px;
-}
-
-.deskLogin h2,
 .deskUploadHead h2 {
   margin: 14px 0 12px;
   font-family: var(--fontDisplay);
@@ -2338,62 +2295,6 @@ video {
   color: var(--muted);
   font-size: 0.9rem;
   line-height: 1.72;
-}
-
-.loginForm {
-  margin-top: 25px;
-}
-
-.loginForm .fieldLabel {
-  margin-bottom: 7px;
-}
-
-.keyWrap {
-  position: relative;
-  margin-bottom: 13px;
-}
-
-.keyWrap input {
-  width: 100%;
-  height: 54px;
-  padding: 0 52px 0 16px;
-  border: 1px solid #c9beac;
-  border-radius: 14px;
-  background: var(--card);
-  font-size: 0.95rem;
-  transition: border-color 0.2s var(--ease), box-shadow 0.2s var(--ease);
-}
-
-.keyWrap input:focus {
-  outline: none;
-  border-color: var(--green);
-  box-shadow: 0 0 0 4px rgba(11, 110, 74, 0.13);
-}
-
-.keyReveal {
-  position: absolute;
-  top: 8px;
-  right: 8px;
-  display: grid;
-  place-items: center;
-  width: 38px;
-  height: 38px;
-  padding: 0;
-  border: none;
-  border-radius: 10px;
-  background: transparent;
-  color: var(--muted);
-}
-
-.keyReveal:hover {
-  background: var(--paperDeep);
-  color: var(--ink);
-}
-
-.keyReveal span {
-  display: inline-flex;
-  width: 18px;
-  height: 18px;
 }
 
 .securityNote {
@@ -2440,11 +2341,6 @@ video {
 
 .deskUploadHead .loginLead {
   max-width: 650px;
-}
-
-.deskUploadHead .textButton {
-  flex-shrink: 0;
-  margin-top: 8px;
 }
 
 .uploadForm {
@@ -2578,8 +2474,7 @@ video {
   box-shadow: 0 0 0 3px rgba(11, 110, 74, 0.13);
 }
 
-.uploadForm .isInvalid,
-.keyWrap input.isInvalid {
+.uploadForm .isInvalid {
   border-color: var(--red) !important;
   box-shadow: 0 0 0 3px rgba(179, 38, 30, 0.11) !important;
 }
@@ -3055,8 +2950,12 @@ video {
   }
 
   .footerGrid {
-    grid-template-columns: 1.4fr 1fr 1fr;
-    gap: 32px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 30px;
+  }
+
+  .footerBrand {
+    grid-column: 1 / -1;
   }
 }
 
@@ -3321,6 +3220,10 @@ video {
     grid-column: 1 / -1;
   }
 
+  .footerColumn:last-child .footerBlurb {
+    grid-column: 1 / -1;
+  }
+
   .footerBase {
     flex-direction: column;
     align-items: flex-start;
@@ -3379,10 +3282,6 @@ video {
     height: 36px;
   }
 
-  .deskLoginInner {
-    padding: 34px 23px 36px;
-  }
-
   .deskUpload {
     padding: 24px 18px 26px;
   }
@@ -3394,11 +3293,6 @@ video {
     padding-right: 36px;
   }
 
-  .deskUploadHead .textButton {
-    margin-top: 0;
-  }
-
-  .deskLogin h2,
   .deskUploadHead h2 {
     font-size: 2.35rem;
   }
