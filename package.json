@@ -1,0 +1,19 @@
+{
+  "name": "sautizakenyans",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Sauti ya Wananchi: a secure public record of what Kenyan leaders said, from the 2024 Gen Z protests to today.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js",
+    "seed": "node src/seed.js",
+    "test": "node --test tests/*.test.js"
+  },
+  "dependencies": {
+    "busboy": "^1.6.0"
+  }
+}
