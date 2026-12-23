@@ -525,6 +525,13 @@ test('the same network cannot publish the same statement twice and no raw addres
   assert.equal(uploadsAfterDuplicate.length, 1);
   assert.deepEqual(await fsp.readdir(path.join(config.dataDir, 'tmp')), []);
 
+  const spoofedChain = await submit(base, defaultFields(), undefined, { 'X-Forwarded-For': '192.0.2.200, 203.0.113.9' });
+  assert.equal(spoofedChain.status, 409);
+  assert.equal((await spoofedChain.json()).error.code, 'DUPLICATE_SUBMISSION');
+
+  const variety = await submit(base, defaultFields({ summary: 'A second statement from the same network.' }), undefined, ipA);
+  assert.equal(variety.status, 201);
+
   const invalid = await submit(base, defaultFields({ summary: '<b></b>', speaker: 'Another Speaker' }), undefined, ipA);
   assert.equal(invalid.status, 422);
   const corrected = await submit(base, defaultFields({ summary: 'A corrected statement from the same network.' }), undefined, ipA);
@@ -535,15 +542,15 @@ test('the same network cannot publish the same statement twice and no raw addres
 
   const empty = await submit(base, defaultFields({ summary: 'A statement without media should not use a guard.' }), [], ipA);
   assert.equal(empty.status, 422);
-  assert.equal(app.repo.count(), 3);
+  assert.equal(app.repo.count(), 4);
 
   const integrity = await (await fetch(`${base}/api/integrity`)).json();
-  assert.deepEqual({ ok: integrity.ok, records: integrity.records, filesChecked: integrity.filesChecked }, { ok: true, records: 3, filesChecked: 3 });
+  assert.deepEqual({ ok: integrity.ok, records: integrity.records, filesChecked: integrity.filesChecked }, { ok: true, records: 4, filesChecked: 4 });
 
   const direct = new DatabaseSync(path.join(config.dataDir, 'sauti.db'));
   const guards = direct.prepare('SELECT ipHash, fingerprint, statementId FROM submission_guards').all();
   direct.close();
-  assert.equal(guards.length, 3);
+  assert.equal(guards.length, 4);
   for (const guard of guards) {
     assert.match(guard.ipHash, /^[a-f0-9]{64}$/);
     assert.match(guard.fingerprint, /^[a-f0-9]{64}$/);

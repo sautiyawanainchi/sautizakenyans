@@ -150,9 +150,11 @@ export function createApp(config) {
       }
       const forwarded = req.headers['x-forwarded-for'];
       if (typeof forwarded === 'string' && forwarded.length <= 1024) {
-        const first = forwarded.split(',')[0].trim();
-        const parsed = normalizeAddress(first);
-        if (parsed !== 'unknown') return parsed;
+        const hops = forwarded.split(',');
+        for (let index = hops.length - 1; index >= 0; index -= 1) {
+          const parsed = normalizeAddress(hops[index]);
+          if (parsed !== 'unknown') return parsed;
+        }
       }
     }
     const remote = req.socket && req.socket.remoteAddress ? req.socket.remoteAddress : 'unknown';
