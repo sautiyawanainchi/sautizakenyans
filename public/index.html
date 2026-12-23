@@ -1,0 +1,485 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sauti ya Wananchi | What they said, on the record</title>
+  <meta name="description" content="A secure public archive of statements by Kenyan leaders, from the Gen Z protests of June 2024 to today. Sourced, searchable and sealed against tampering.">
+  <meta name="color-scheme" content="light">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="/fonts/fraunces.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/fonts/manrope.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <a class="skipLink" href="#record">Skip to the public record</a>
+  <div class="flagBar" aria-hidden="true"><span></span><span></span><span></span></div>
+
+  <header class="siteHeader" id="top">
+    <div class="container headerInner">
+      <a class="brand" href="#top" aria-label="Sauti ya Wananchi home">
+        <span class="brandMark" aria-hidden="true">
+          <svg viewBox="0 0 48 48" focusable="false">
+            <rect width="48" height="48" rx="12" fill="currentColor"></rect>
+            <path d="M11 32V17a4 4 0 0 1 4-4h18a4 4 0 0 1 4 4v12a4 4 0 0 1-4 4h-9l-7 6v-6h-2a4 4 0 0 1-4-4Z" fill="#FBF7EE"></path>
+            <path d="M11 17a4 4 0 0 1 4-4h18a4 4 0 0 1 4 4v2H11v-2Z" fill="#0B6E4A"></path>
+            <path d="M11 22h26v4H11z" fill="#B3261E"></path>
+            <circle cx="18" cy="30" r="1.8" fill="#111511"></circle>
+            <circle cx="24" cy="30" r="1.8" fill="#111511"></circle>
+            <circle cx="30" cy="30" r="1.8" fill="#111511"></circle>
+          </svg>
+        </span>
+        <span class="brandText">
+          <strong>Sauti</strong>
+          <span>ya Wananchi</span>
+        </span>
+      </a>
+      <nav class="mainNav" aria-label="Main navigation">
+        <a href="#record">The record</a>
+        <a href="#mission">Why it matters</a>
+        <a href="#verify">Integrity</a>
+      </nav>
+      <button class="button buttonInk buttonSmall" id="openDeskTop" type="button">
+        <span class="buttonIcon" dataIcon="upload" aria-hidden="true"></span>
+        Add a statement
+      </button>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero" aria-labelledby="heroTitle">
+      <div class="heroPattern" aria-hidden="true"></div>
+      <div class="container heroGrid">
+        <div class="heroCopy">
+          <p class="eyebrow"><span class="eyebrowDot"></span> The people's record <span class="eyebrowRule"></span> 2024 to today</p>
+          <h1 id="heroTitle">What they said.<br><em>On the record.</em></h1>
+          <p class="heroLead">A public, tamper evident archive of what Kenyan leaders have said since the Gen Z protests of June 2024. Sourced, searchable and built for scrutiny.</p>
+          <div class="heroActions">
+            <a class="button buttonInk buttonLarge" href="#record">
+              Explore the record
+              <span class="buttonIcon" dataIcon="arrowRight" aria-hidden="true"></span>
+            </a>
+            <button class="button buttonGhost buttonLarge" id="openDeskHero" type="button">
+              <span class="buttonIcon" dataIcon="upload" aria-hidden="true"></span>
+              Add a statement
+            </button>
+          </div>
+          <p class="heroNote">
+            <span class="noteIcon" dataIcon="shield" aria-hidden="true"></span>
+            Every entry is sealed, timestamped and verified on request.
+          </p>
+        </div>
+
+        <div class="heroVisual" aria-label="Featured statement from the archive">
+          <div class="heroShapeRed" aria-hidden="true"></div>
+          <div class="heroShapeGreen" aria-hidden="true"></div>
+          <div class="visualStamp" aria-hidden="true">
+            <span>Kumbukumbu</span>
+            <strong>ya umma</strong>
+            <span>2024 &rarr; today</span>
+          </div>
+          <article class="featureCard" id="featureCard">
+            <div class="featureLoading">
+              <div class="skeleton skeletonMedia"></div>
+              <div class="featureLoadingBody">
+                <div class="skeleton skeletonLine short"></div>
+                <div class="skeleton skeletonLine"></div>
+                <div class="skeleton skeletonLine"></div>
+              </div>
+            </div>
+          </article>
+        </div>
+      </div>
+
+      <div class="container">
+        <dl class="statStrip" aria-label="Archive at a glance">
+          <div class="stat">
+            <dt>Statements on record</dt>
+            <dd id="statStatements">0</dd>
+          </div>
+          <div class="stat">
+            <dt>Leaders tracked</dt>
+            <dd id="statSpeakers">0</dd>
+          </div>
+          <div class="stat">
+            <dt>Affiliations</dt>
+            <dd id="statParties">0</dd>
+          </div>
+          <div class="stat">
+            <dt>Archive opened</dt>
+            <dd id="statSince">Jun 2024</dd>
+          </div>
+        </dl>
+      </div>
+    </section>
+
+    <section class="recordSection" id="record" aria-labelledby="recordTitle">
+      <div class="container">
+        <div class="sectionHead">
+          <div class="sectionHeadCopy">
+            <p class="eyebrow"><span class="eyebrowDot green"></span> Browse the archive</p>
+            <h2 id="recordTitle">The public record.</h2>
+            <p class="sectionLead">Search by leader, party, place or the words themselves. Open any card for the full entry, source and seal.</p>
+          </div>
+          <div class="ledgerTag" aria-hidden="true">
+            <span class="ledgerRing"></span>
+            <div>
+              <small>Open archive</small>
+              <strong id="ledgerCount">0 entries</strong>
+            </div>
+          </div>
+        </div>
+
+        <div class="filterPanel" role="search" aria-label="Filter statements">
+          <div class="searchWrap">
+            <span class="searchIcon" dataIcon="search" aria-hidden="true"></span>
+            <input id="searchInput" type="search" placeholder="Search statements, leaders, parties, places..." aria-label="Search the public record" autocomplete="off" maxlength="100">
+            <button class="searchClear" id="searchClear" type="button" aria-label="Clear search" hidden>
+              <span dataIcon="close" aria-hidden="true"></span>
+            </button>
+          </div>
+          <div class="filterRow">
+            <div class="chipGroup" role="group" aria-label="Filter by media type">
+              <button class="chip isActive" id="typeAll" type="button" aria-pressed="true"><span dataIcon="layers" aria-hidden="true"></span>All records</button>
+              <button class="chip" id="typeVideo" type="button" aria-pressed="false"><span dataIcon="film" aria-hidden="true"></span>Videos</button>
+              <button class="chip" id="typeImage" type="button" aria-pressed="false"><span dataIcon="image" aria-hidden="true"></span>Images</button>
+            </div>
+            <div class="selectGroup">
+              <label class="selectWrap">
+                <span class="srOnly">Filter by political affiliation</span>
+                <select id="partyFilter">
+                  <option value="">All affiliations</option>
+                  <option value="uda">United Democratic Alliance</option>
+                  <option value="odm">Orange Democratic Movement</option>
+                  <option value="wiper">Wiper Democratic Movement</option>
+                  <option value="jubilee">Jubilee Party</option>
+                  <option value="fordkenya">Ford Kenya</option>
+                  <option value="dcp">Democratic Congress Party</option>
+                  <option value="independent">Independent</option>
+                  <option value="other">Other affiliation</option>
+                </select>
+                <span class="selectIcon" dataIcon="chevron" aria-hidden="true"></span>
+              </label>
+              <label class="selectWrap">
+                <span class="srOnly">Sort statements</span>
+                <select id="sortFilter">
+                  <option value="newest">Newest first</option>
+                  <option value="oldest">Oldest first</option>
+                </select>
+                <span class="selectIcon" dataIcon="chevron" aria-hidden="true"></span>
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <div class="listMeta">
+          <p id="resultSummary" aria-live="polite">Loading the record...</p>
+          <button class="textButton" id="clearFilters" type="button" hidden>Clear all filters</button>
+        </div>
+
+        <div class="cardsGrid" id="cardsGrid" aria-busy="true">
+          <div class="skeletonCard" aria-hidden="true"><div class="skeleton skeletonMedia"></div><div class="skeletonCardBody"><div class="skeleton skeletonLine short"></div><div class="skeleton skeletonLine"></div><div class="skeleton skeletonLine"></div></div></div>
+          <div class="skeletonCard" aria-hidden="true"><div class="skeleton skeletonMedia"></div><div class="skeletonCardBody"><div class="skeleton skeletonLine short"></div><div class="skeleton skeletonLine"></div><div class="skeleton skeletonLine"></div></div></div>
+          <div class="skeletonCard" aria-hidden="true"><div class="skeleton skeletonMedia"></div><div class="skeletonCardBody"><div class="skeleton skeletonLine short"></div><div class="skeleton skeletonLine"></div><div class="skeleton skeletonLine"></div></div></div>
+        </div>
+
+        <div class="emptyState" id="emptyState" hidden>
+          <div class="emptyMark" aria-hidden="true"><span dataIcon="fileText"></span></div>
+          <h3 id="emptyTitle">No statements match those filters.</h3>
+          <p id="emptyText">Try a different name, place or affiliation, or clear the filters to see the whole record.</p>
+          <div class="emptyActions">
+            <button class="button buttonGhost" id="emptyClear" type="button" hidden>Clear filters</button>
+            <button class="button buttonInk" id="emptyUpload" type="button"><span class="buttonIcon" dataIcon="upload" aria-hidden="true"></span>Add a statement</button>
+          </div>
+        </div>
+
+        <div class="loadMoreWrap">
+          <button class="button buttonGhost" id="loadMore" type="button" hidden>Load more statements <span class="buttonIcon" dataIcon="arrowDown" aria-hidden="true"></span></button>
+        </div>
+      </div>
+    </section>
+
+    <section class="missionSection" id="mission" aria-labelledby="missionTitle">
+      <div class="missionBars" aria-hidden="true"><span></span><span></span><span></span></div>
+      <div class="container missionGrid">
+        <div class="missionCopy">
+          <p class="eyebrow light"><span class="eyebrowDot red"></span> Why this exists</p>
+          <h2 id="missionTitle"><span class="quoteGlyph" aria-hidden="true">&ldquo;</span>When power speaks, the people should be able to look back and check what was said.</h2>
+          <p class="missionLead">From the Finance Bill protests to the conversations shaping the next election, a statement can travel far from the room where it was made. This archive holds the words still.</p>
+        </div>
+        <div class="principleList">
+          <div class="principle">
+            <span class="principleNum">01</span>
+            <div>
+              <h3>Source before noise</h3>
+              <p>Each entry asks where and when it was said, with a link to the original report, broadcast or post wherever one exists.</p>
+            </div>
+          </div>
+          <div class="principle">
+            <span class="principleNum">02</span>
+            <div>
+              <h3>Sealed on arrival</h3>
+              <p>Every record is hashed into the previous one. Changing a word or swapping a file breaks the seal and shows up in a public check.</p>
+            </div>
+          </div>
+          <div class="principle">
+            <span class="principleNum">03</span>
+            <div>
+              <h3>No quiet edits</h3>
+              <p>There is no edit button and no delete button. The archive is a ledger, not a feed that can be quietly swept clean.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="trustSection" id="verify" aria-labelledby="verifyTitle">
+      <div class="container trustGrid">
+        <div class="trustIntro">
+          <p class="eyebrow"><span class="eyebrowDot green"></span> Integrity, not just promises</p>
+          <h2 id="verifyTitle">Built so the record cannot be quietly rewritten.</h2>
+          <p class="sectionLead">Authenticity is a design decision. Here is what stands between the public record and anyone who would prefer a different version of it.</p>
+
+          <div class="verifyBox isNeutral" id="verifyResult" role="status" aria-live="polite">
+            <span class="verifyIcon" id="verifyIcon" dataIcon="shield" aria-hidden="true"></span>
+            <div class="verifyCopy">
+              <strong id="verifyTitleText">Seals intact</strong>
+              <p id="verifyDetail">Run a full check to verify stored files against their fingerprints.</p>
+            </div>
+          </div>
+          <button class="button buttonInk" id="verifyButton" type="button">
+            <span class="buttonIcon" dataIcon="shield" aria-hidden="true"></span>
+            <span id="verifyButtonText">Verify the whole archive</span>
+          </button>
+        </div>
+
+        <div class="trustCards">
+          <div class="trustCard">
+            <span class="trustCardIcon" dataIcon="link" aria-hidden="true"></span>
+            <div>
+              <h3>Every entry is chained</h3>
+              <p>A keyed fingerprint links each statement to the one before it. Alter a summary in the database and its own seal fails; remove or reorder an entry and the chain breaks.</p>
+            </div>
+          </div>
+          <div class="trustCard">
+            <span class="trustCardIcon" dataIcon="lock" aria-hidden="true"></span>
+            <div>
+              <h3>Uploads are treated as hostile</h3>
+              <p>Files are capped, sniffed for their real format and stored under random names outside the public folder. SVG, scripts and disguised files never reach the archive.</p>
+            </div>
+          </div>
+          <div class="trustCard">
+            <span class="trustCardIcon" dataIcon="fileText" aria-hidden="true"></span>
+            <div>
+              <h3>Text is never trusted</h3>
+              <p>Summaries and names are stripped of markup, control characters and direction tricks, then rendered only as text. The upload desk is separate, authenticated and rate limited.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="siteFooter">
+    <div class="flagBar" aria-hidden="true"><span></span><span></span><span></span></div>
+    <div class="container footerGrid">
+      <div class="footerBrand">
+        <a class="brand brandOnDark" href="#top" aria-label="Sauti ya Wananchi home">
+          <span class="brandMark" aria-hidden="true">
+            <svg viewBox="0 0 48 48" focusable="false">
+              <rect width="48" height="48" rx="12" fill="#FBF7EE"></rect>
+              <path d="M11 32V17a4 4 0 0 1 4-4h18a4 4 0 0 1 4 4v12a4 4 0 0 1-4 4h-9l-7 6v-6h-2a4 4 0 0 1-4-4Z" fill="#111511"></path>
+              <path d="M11 17a4 4 0 0 1 4-4h18a4 4 0 0 1 4 4v2H11v-2Z" fill="#0B6E4A"></path>
+              <path d="M11 22h26v4H11z" fill="#B3261E"></path>
+              <circle cx="18" cy="30" r="1.8" fill="#FBF7EE"></circle>
+              <circle cx="24" cy="30" r="1.8" fill="#FBF7EE"></circle>
+              <circle cx="30" cy="30" r="1.8" fill="#FBF7EE"></circle>
+            </svg>
+          </span>
+          <span class="brandText">
+            <strong>Sauti</strong>
+            <span>ya Wananchi</span>
+          </span>
+        </a>
+        <p>The people's record of what Kenyan leaders said, from the Gen Z protests of June 2024 to today. Independent, nonpartisan and built for public scrutiny.</p>
+        <p class="footerNote">Not affiliated with any political party or state office.</p>
+      </div>
+      <div class="footerColumn">
+        <h4>The archive</h4>
+        <a href="#record">Browse statements</a>
+        <a href="#record">Search the record</a>
+        <a href="#verify">Check integrity</a>
+        <button class="footerButton" id="openDeskFooter" type="button">Upload desk</button>
+      </div>
+      <div class="footerColumn">
+        <h4>How we hold it</h4>
+        <span>Append only records</span>
+        <span>Validated uploads</span>
+        <span>Sanitised text</span>
+        <span>No third party trackers</span>
+      </div>
+    </div>
+    <div class="container footerBase">
+      <span>&copy; 2026 Sauti ya Wananchi. The record belongs to the public.</span>
+      <span>Built for scrutiny, not applause.</span>
+    </div>
+  </footer>
+
+  <dialog class="modal detailModal" id="detailDialog" aria-label="Statement detail">
+    <div class="detailWrap">
+      <button class="modalClose" id="detailClose" type="button" aria-label="Close statement">
+        <span dataIcon="close" aria-hidden="true"></span>
+      </button>
+      <div class="detailShell" id="detailContent"></div>
+    </div>
+  </dialog>
+
+  <dialog class="modal deskModal" id="deskDialog" aria-label="Protected upload desk">
+    <div class="deskWrap">
+      <button class="modalClose" id="deskClose" type="button" aria-label="Close upload desk">
+        <span dataIcon="close" aria-hidden="true"></span>
+      </button>
+      <div class="deskShell">
+
+      <div class="deskLogin" id="deskLogin">
+        <div class="deskLoginTop" aria-hidden="true"><span></span><span></span><span></span></div>
+        <div class="deskLoginInner">
+          <div class="loginIcon" aria-hidden="true"><span dataIcon="lock"></span></div>
+          <p class="eyebrow"><span class="eyebrowDot green"></span> Protected upload desk</p>
+          <h2>Add to the public record.</h2>
+          <p class="loginLead">Only the archivist can publish. Sign in with your access key to submit a statement with its evidence, speaker, affiliation, place and date.</p>
+          <form class="loginForm" id="loginForm" novalidate>
+            <label class="fieldLabel" for="accessKey">Access key</label>
+            <div class="keyWrap">
+              <input id="accessKey" name="accessKey" type="password" autocomplete="current-password" maxlength="512" placeholder="Enter your private access key" required>
+              <button class="keyReveal" id="keyReveal" type="button" aria-label="Show access key" aria-pressed="false"><span dataIcon="eye" aria-hidden="true"></span></button>
+            </div>
+            <p class="formError" id="loginError" role="alert" hidden></p>
+            <button class="button buttonInk buttonWide" id="loginButton" type="submit">
+              <span class="buttonIcon" dataIcon="lock" aria-hidden="true"></span>
+              <span id="loginButtonText">Unlock the upload desk</span>
+            </button>
+          </form>
+          <div class="securityNote">
+            <span dataIcon="shield" aria-hidden="true"></span>
+            <p><strong>Every submission is checked.</strong> Entries are permanent, so check the facts, source and evidence before publishing.</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="deskUpload" id="deskUpload" hidden>
+        <div class="deskUploadHead">
+          <div>
+            <p class="eyebrow"><span class="eyebrowDot green"></span> Signed in as archivist</p>
+            <h2>Publish a statement</h2>
+            <p class="loginLead">Add the evidence and a plain summary. Once published, the entry is sealed and cannot be edited or deleted.</p>
+          </div>
+          <button class="textButton" id="signOutButton" type="button">Sign out</button>
+        </div>
+
+        <form class="uploadForm" id="uploadForm" novalidate>
+          <div class="formMain">
+            <div class="fieldGroup">
+              <div class="fieldTop">
+                <label class="fieldLabel" for="summary">What was said? <span class="requiredMark">Required</span></label>
+                <span class="charCount" id="summaryCount">0 / 600</span>
+              </div>
+              <textarea id="summary" name="summary" rows="5" maxlength="600" placeholder="Write a brief, faithful summary of the statement or quote the key words..." required></textarea>
+              <p class="fieldHint">Plain text only. Keep it accurate, specific and free of speculation.</p>
+            </div>
+
+            <div class="fieldRow">
+              <div class="fieldGroup">
+                <label class="fieldLabel" for="speaker">Who said it? <span class="requiredMark">Required</span></label>
+                <input id="speaker" name="speaker" type="text" maxlength="80" placeholder="e.g. William Ruto" autocomplete="off" required>
+              </div>
+              <div class="fieldGroup">
+                <label class="fieldLabel" for="party">Political affiliation <span class="requiredMark">Required</span></label>
+                <div class="selectWrap fieldSelect">
+                  <select id="party" name="party" required>
+                    <option value="">Choose affiliation</option>
+                    <option value="uda">United Democratic Alliance (UDA)</option>
+                    <option value="odm">Orange Democratic Movement (ODM)</option>
+                    <option value="wiper">Wiper Democratic Movement</option>
+                    <option value="jubilee">Jubilee Party</option>
+                    <option value="fordkenya">Ford Kenya</option>
+                    <option value="dcp">Democratic Congress Party (DCP)</option>
+                    <option value="independent">Independent</option>
+                    <option value="other">Other affiliation</option>
+                  </select>
+                  <span class="selectIcon" dataIcon="chevron" aria-hidden="true"></span>
+                </div>
+              </div>
+            </div>
+
+            <div class="fieldGroup" id="partyOtherWrap" hidden>
+              <label class="fieldLabel" for="partyOther">Affiliation name <span class="requiredMark">Required</span></label>
+              <input id="partyOther" name="partyOther" type="text" maxlength="60" placeholder="Name of the party, movement or office" autocomplete="off">
+            </div>
+
+            <div class="fieldRow">
+              <div class="fieldGroup">
+                <label class="fieldLabel" for="location">Where was it said? <span class="requiredMark">Required</span></label>
+                <input id="location" name="location" type="text" maxlength="100" placeholder="e.g. State House, Nairobi" autocomplete="off" required>
+              </div>
+              <div class="fieldGroup">
+                <label class="fieldLabel" for="saidOn">When was it said? <span class="requiredMark">Required</span></label>
+                <input id="saidOn" name="saidOn" type="date" min="2024-06-01" required>
+              </div>
+            </div>
+
+            <div class="fieldGroup">
+              <label class="fieldLabel" for="sourceUrl">Source link <span class="optionalMark">Optional</span></label>
+              <input id="sourceUrl" name="sourceUrl" type="url" maxlength="500" placeholder="https://..." autocomplete="off" inputmode="url">
+              <p class="fieldHint">Link to the report, broadcast, press release or original post. Only http and https links are accepted.</p>
+            </div>
+          </div>
+
+          <div class="formSide">
+            <div class="fieldGroup">
+              <span class="fieldLabel">Evidence <span class="requiredMark">Required</span></span>
+              <div class="dropzone" id="dropzone" role="button" tabindex="0" aria-controls="fileInput" aria-describedby="dropHint">
+                <input id="fileInput" type="file" accept="video/mp4,video/webm,image/jpeg,image/png,image/webp" multiple hidden>
+                <div class="dropInner">
+                  <span class="dropIcon" dataIcon="upload" aria-hidden="true"></span>
+                  <strong>Drop video or images here</strong>
+                  <span class="dropBrowse">or click to browse</span>
+                  <small id="dropHint">One video or up to four images</small>
+                </div>
+              </div>
+              <p class="fieldHint" id="fileLimits">MP4 or WebM up to 80 MB. JPEG, PNG or WebP up to 8 MB each.</p>
+              <div class="filePreview" id="filePreview" aria-live="polite" hidden></div>
+            </div>
+
+            <label class="attestRow" for="attest">
+              <input id="attest" name="attest" type="checkbox" required>
+              <span class="checkBox" aria-hidden="true"><span dataIcon="check"></span></span>
+              <span class="attestText">I confirm this submission is accurate to the best of my knowledge, I have the right to share the evidence, and I have recorded the source where one is available.</span>
+            </label>
+
+            <p class="formError" id="uploadError" role="alert" hidden></p>
+
+            <div class="uploadProgress" id="uploadProgress" hidden>
+              <div class="progressTop"><span id="uploadProgressText">Uploading and sealing...</span><strong id="uploadProgressPercent">0%</strong></div>
+              <progress id="uploadProgressBar" max="100" value="0">0%</progress>
+            </div>
+
+            <button class="button buttonRed buttonWide" id="publishButton" type="submit">
+              <span class="buttonIcon" dataIcon="shield" aria-hidden="true"></span>
+              <span id="publishButtonText">Publish to the record</span>
+            </button>
+            <p class="formFine">By publishing you add a permanent entry to the public archive. There is no edit or delete control.</p>
+          </div>
+        </form>
+      </div>
+      </div>
+    </div>
+  </dialog>
+
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden>
+    <span class="toastIcon" id="toastIcon" dataIcon="check" aria-hidden="true"></span>
+    <span id="toastText"></span>
+  </div>
+</body>
+</html>

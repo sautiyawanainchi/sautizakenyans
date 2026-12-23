@@ -30,14 +30,16 @@ const STATIC_ROUTES = new Map([
   ['/app.js', ['app.js', 'text/javascript; charset=utf-8']],
   ['/favicon.svg', ['favicon.svg', 'image/svg+xml']],
   ['/fonts/fraunces.woff2', ['fonts/fraunces.woff2', 'font/woff2']],
-  ['/fonts/manrope.woff2', ['fonts/manrope.woff2', 'font/woff2']]
+  ['/fonts/frauncesitalic.woff2', ['fonts/frauncesitalic.woff2', 'font/woff2']],
+  ['/fonts/manrope.woff2', ['fonts/manrope.woff2', 'font/woff2']],
+  ['/fonts/OFL.txt', ['fonts/OFL.txt', 'text/plain; charset=utf-8']]
 ]);
 
 const PAGE_CSP = [
   "default-src 'self'",
   "script-src 'self'",
   "style-src 'self'",
-  "img-src 'self' data:",
+  "img-src 'self' data: blob:",
   "media-src 'self'",
   "font-src 'self'",
   "connect-src 'self'",

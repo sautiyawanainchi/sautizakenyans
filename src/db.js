@@ -60,6 +60,7 @@ function publicStatement(row, media) {
     mediaKind: row.mediaKind,
     mediaCount: row.mediaCount,
     createdAt: row.createdAt,
+    seal: row.recordHash.slice(0, 12),
     media: media.map(publicMedia)
   };
 }

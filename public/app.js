@@ -1,0 +1,1304 @@
+'use strict';
+
+const ICONS = {
+  upload: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4m0 0 4 4m-4-4L8 8"/><path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg>',
+  arrowRight: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>',
+  arrowDown: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14m-6-6 6 6 6-6"/></svg>',
+  shield: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 5 6v5c0 4.4 2.9 8.4 7 10 4.1-1.6 7-5.6 7-10V6l-7-3Z"/><path d="m9 12 2 2 4-4"/></svg>',
+  alert: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 8v5m0 3.5v.1"/><path d="M10.3 4.6 2.8 17.5A2 2 0 0 0 4.5 20h15a2 2 0 0 0 1.7-2.5L13.7 4.6a2 2 0 0 0-3.4 0Z"/></svg>',
+  calendar: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M8 3v4m8-4v4M3 10h18"/></svg>',
+  pin: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.5"/></svg>',
+  lock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>',
+  search: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>',
+  close: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>',
+  chevron: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>',
+  film: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M7 5v14m10-14v14M3 10h4m10 0h4M3 14h4m10 0h4"/></svg>',
+  image: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="m21 15-4.5-4.5L7 20"/></svg>',
+  play: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.4v13.2L19 12 8 5.4Z" fill="currentColor"/></svg>',
+  layers: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 13 9 5 9-5"/></svg>',
+  link: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.5.5l2-2a5 5 0 0 0-7-7l-1.2 1.2"/><path d="M14 11a5 5 0 0 0-7.5-.5l-2 2a5 5 0 0 0 7 7l1.2-1.2"/></svg>',
+  fileText: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5Z"/><path d="M14 3v5h5M9 13h6m-6 4h4"/></svg>',
+  external: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6m0-6-9 9"/><path d="M19 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h4"/></svg>',
+  check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg>',
+  eye: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="3"/></svg>',
+  eyeOff: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 3 18 18M10.6 6.1A9.7 9.7 0 0 1 12 6c6 0 9.5 6 9.5 6a16 16 0 0 1-2.7 3.5M6.5 7.6A16 16 0 0 0 2.5 12S6 18 12 18c1 0 2-.2 2.8-.5"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>'
+};
+
+const PARTY_CLASSES = {
+  uda: 'partyUda',
+  odm: 'partyOdm',
+  wiper: 'partyWiper',
+  jubilee: 'partyJubilee',
+  fordkenya: 'partyFordkenya',
+  dcp: 'partyDcp',
+  independent: 'partyIndependent',
+  other: 'partyOther'
+};
+
+const PARTY_SLUGS = new Set(Object.keys(PARTY_CLASSES));
+const ALLOWED_FILE_TYPES = new Set(['video/mp4', 'video/webm', 'image/jpeg', 'image/png', 'image/webp']);
+const MAX_VIDEO_BYTES = 80 * 1024 * 1024;
+const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
+const MAX_FILES = 4;
+const PAGE_SIZE = 6;
+const MIN_DATE = '2024-06-01';
+
+const state = {
+  items: [],
+  total: 0,
+  stats: null,
+  integrity: null,
+  filters: { q: '', party: '', type: '', sort: 'newest' },
+  loading: false,
+  loadingMore: false,
+  abortController: null,
+  csrf: null,
+  selectedFiles: [],
+  previewUrls: [],
+  verifyBusy: false
+};
+
+const detailState = { item: null, mediaIndex: 0, seq: 0, requestedId: null };
+let els = {};
+let requestSeq = 0;
+let searchTimer = null;
+let toastTimer = null;
+let toastHideTimer = null;
+
+function h(tag, options = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(options)) {
+    if (value === null || value === undefined || value === false) continue;
+    if (key === 'class') node.className = value;
+    else if (key === 'text') node.textContent = value;
+    else if (key === 'props') Object.assign(node, value);
+    else if (key === 'on') {
+      for (const [eventName, handler] of Object.entries(value)) node.addEventListener(eventName, handler);
+    } else if (value === true) node.setAttribute(key, '');
+    else node.setAttribute(key, String(value));
+  }
+  for (const child of children.flat()) {
+    if (child === null || child === undefined || child === false) continue;
+    node.append(child instanceof Node ? child : document.createTextNode(String(child)));
+  }
+  return node;
+}
+
+function iconBox(name, className = '') {
+  const node = document.createElement('span');
+  if (className) node.className = className;
+  node.setAttribute('aria-hidden', 'true');
+  node.innerHTML = ICONS[name] || '';
+  return node;
+}
+
+function mountIcons(root = document) {
+  root.querySelectorAll('[dataIcon]').forEach((node) => {
+    const name = node.getAttribute('dataIcon');
+    if (ICONS[name]) node.innerHTML = ICONS[name];
+  });
+}
+
+function setIcon(node, name) {
+  node.innerHTML = ICONS[name] || '';
+  node.setAttribute('dataIcon', name);
+}
+
+function getElement(id) {
+  const node = document.getElementById(id);
+  if (!node) throw new Error(`Missing interface element: ${id}`);
+  return node;
+}
+
+function pad(value) {
+  return String(value).padStart(2, '0');
+}
+
+function todayISO() {
+  const now = new Date();
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+}
+
+function dateFromISO(iso) {
+  const [year, month, day] = iso.split('-').map(Number);
+  return new Date(Date.UTC(year, month - 1, day));
+}
+
+function formatDate(iso) {
+  return new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(dateFromISO(iso));
+}
+
+function formatLongDate(iso) {
+  return new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(dateFromISO(iso));
+}
+
+function formatMonthYear(iso) {
+  return new Intl.DateTimeFormat('en-GB', { month: 'short', year: 'numeric', timeZone: 'UTC' }).format(dateFromISO(iso));
+}
+
+function formatAdded(iso) {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return 'an unknown date';
+  return new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }).format(date);
+}
+
+function formatChecked(iso) {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return 'just now';
+  return new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }).format(date);
+}
+
+function formatBytes(bytes) {
+  if (bytes >= 1024 * 1024) {
+    const value = bytes / (1024 * 1024);
+    return `${value >= 10 ? value.toFixed(0) : value.toFixed(1)} MB`;
+  }
+  if (bytes >= 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${bytes} bytes`;
+}
+
+function plural(count, one, many) {
+  return count === 1 ? one : many;
+}
+
+function partyClass(slug) {
+  return PARTY_CLASSES[slug] || 'partyOther';
+}
+
+function initials(name) {
+  const parts = String(name).trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return '?';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${Array.from(parts[0])[0]}${Array.from(parts[parts.length - 1])[0]}`.toUpperCase();
+}
+
+function formatHostname(url) {
+  try {
+    return new URL(url).hostname.replace(/^www\./, '');
+  } catch {
+    return 'Source link';
+  }
+}
+
+function readErrorMessage(payload, fallback) {
+  if (payload && payload.error && typeof payload.error.message === 'string') return payload.error.message;
+  return fallback;
+}
+
+async function fetchJson(url, options = {}) {
+  const response = await fetch(url, { credentials: 'same-origin', ...options });
+  let payload = null;
+  try {
+    payload = await response.json();
+  } catch {
+    payload = null;
+  }
+  if (!response.ok) {
+    const error = new Error(readErrorMessage(payload, 'The request could not be completed.'));
+    error.status = response.status;
+    error.code = payload && payload.error ? payload.error.code : null;
+    throw error;
+  }
+  return payload;
+}
+
+/* Feature and record cards */
+function makePartyPill(item) {
+  return h('span', { class: `partyPill ${partyClass(item.party)}` }, h('span', { class: 'partyDot' }), item.partyName);
+}
+
+function makeDateLabel(iso) {
+  return h('span', { class: 'dateLabel' }, iconBox('calendar'), formatDate(iso));
+}
+
+function createSkeletonCard() {
+  return h('div', { class: 'skeletonCard', 'aria-hidden': 'true' },
+    h('div', { class: 'skeleton skeletonMedia' }),
+    h('div', { class: 'skeletonCardBody' },
+      h('div', { class: 'skeleton skeletonLine short' }),
+      h('div', { class: 'skeleton skeletonLine' }),
+      h('div', { class: 'skeleton skeletonLine' })
+    )
+  );
+}
+
+function renderFeature(item) {
+  const card = els.featureCard;
+  card.onclick = null;
+  card.replaceChildren();
+  if (!item) {
+    card.append(h('div', { class: 'featureEmpty' },
+      h('h3', { text: 'The record is open.' }),
+      h('p', { text: 'Be the first to add a sourced statement to the public archive.' }),
+      h('button', { class: 'button buttonRed', type: 'button', on: { click: () => openDesk() } }, 'Add a statement')
+    ));
+    return;
+  }
+
+  const media = item.media[0];
+  const mediaWrap = h('div', { class: 'featureMedia' });
+  if (media.kind === 'video') {
+    const video = h('video', {
+      props: { muted: true, loop: true, autoplay: true, playsInline: true, preload: 'metadata' },
+      'aria-hidden': 'true'
+    });
+    video.src = media.url;
+    mediaWrap.append(video);
+  } else {
+    mediaWrap.append(h('img', { src: media.url, alt: `Record image for ${item.speaker}`, decoding: 'async' }));
+  }
+  mediaWrap.append(
+    h('div', { class: 'featureShade' }),
+    h('span', { class: 'featureBadge' }, media.kind === 'video' ? 'Featured video' : 'Featured statement'),
+    h('span', { class: 'featureSeal' }, iconBox('shield'), `Sealed ${item.seal ? item.seal.slice(0, 6) : ''}`)
+  );
+
+  const body = h('div', { class: 'featureBody' },
+    h('div', { class: 'featureMeta' }, makePartyPill(item), makeDateLabel(item.saidOn)),
+    h('blockquote', { class: 'featureQuote', text: item.summary }),
+    h('div', { class: 'featureSpeaker' },
+      h('span', { class: 'avatar', 'aria-hidden': 'true', text: initials(item.speaker) }),
+      h('div', {}, h('strong', { text: item.speaker }), h('span', { text: item.partyName }))
+    ),
+    h('div', { class: 'featureFoot' },
+      h('span', { class: 'inlineMeta' }, iconBox('pin'), item.location),
+      h('button', {
+        class: 'featureOpen',
+        type: 'button',
+        on: { click: (event) => { event.stopPropagation(); openDetail(item.id); } }
+      }, 'Read the record', iconBox('arrowRight'))
+    )
+  );
+  card.append(mediaWrap, body);
+  card.onclick = () => openDetail(item.id);
+}
+
+function createCard(item) {
+  const media = item.media[0];
+  const mediaWrap = h('div', { class: 'cardMedia' });
+  if (media.kind === 'video') {
+    const video = h('video', {
+      props: { muted: true, playsInline: true, preload: 'metadata' },
+      'aria-hidden': 'true'
+    });
+    video.src = media.url;
+    mediaWrap.append(
+      video,
+      h('span', { class: 'cardPlay' }, iconBox('play')),
+      h('span', { class: 'mediaBadge' }, iconBox('film'), 'Video')
+    );
+  } else {
+    mediaWrap.append(
+      h('img', { src: media.url, alt: `Evidence image for ${item.speaker}`, loading: 'lazy', decoding: 'async' }),
+      h('span', { class: 'mediaBadge' }, iconBox('image'), 'Image')
+    );
+  }
+
+  const openButton = h('button', {
+    class: 'cardOpen',
+    type: 'button',
+    on: { click: (event) => { event.stopPropagation(); openDetail(item.id); } }
+  }, 'Read statement', iconBox('arrowRight'));
+
+  const body = h('div', { class: 'cardBody' },
+    h('div', { class: 'cardTop' }, makePartyPill(item), makeDateLabel(item.saidOn)),
+    h('h3', { class: 'cardSpeaker', text: item.speaker }),
+    h('p', { class: 'cardQuote', text: item.summary }),
+    h('p', { class: 'cardLocation' }, iconBox('pin'), h('span', { text: item.location })),
+    h('div', { class: 'cardFoot' },
+      h('span', { class: 'sealTag' }, iconBox('shield'), `Seal ${item.seal ? item.seal.slice(0, 6) : ''}`),
+      openButton
+    )
+  );
+
+  const card = h('article', { class: 'statementCard' }, mediaWrap, body);
+  card.addEventListener('click', (event) => {
+    if (event.target.closest('button')) return;
+    openDetail(item.id);
+  });
+  return card;
+}
+
+function hasActiveFilters() {
+  return Boolean(state.filters.q || state.filters.party || state.filters.type || state.filters.sort !== 'newest');
+}
+
+function updateStats(stats) {
+  els.statStatements.textContent = String(stats.statements);
+  els.statSpeakers.textContent = String(stats.speakers);
+  els.statParties.textContent = String(stats.parties);
+  els.statSince.textContent = stats.firstDate ? formatMonthYear(stats.firstDate) : 'Jun 2024';
+  els.ledgerCount.textContent = `${stats.statements} ${plural(stats.statements, 'entry', 'entries')}`;
+}
+
+function syncLoadMore() {
+  const show = !state.loading && state.items.length > 0 && state.hasMore;
+  els.loadMore.hidden = !show;
+  els.loadMore.disabled = state.loadingMore;
+  if (els.loadMore.firstChild && els.loadMore.firstChild.nodeType === Node.TEXT_NODE) {
+    els.loadMore.firstChild.nodeValue = state.loadingMore ? 'Loading more statements... ' : 'Load more statements ';
+  }
+}
+
+function syncFilterControls() {
+  const typeButtons = [
+    { node: els.typeAll, value: '' },
+    { node: els.typeVideo, value: 'video' },
+    { node: els.typeImage, value: 'image' }
+  ];
+  for (const entry of typeButtons) {
+    const active = state.filters.type === entry.value;
+    entry.node.classList.toggle('isActive', active);
+    entry.node.setAttribute('aria-pressed', active ? 'true' : 'false');
+  }
+  els.partyFilter.value = state.filters.party;
+  els.sortFilter.value = state.filters.sort;
+  els.searchClear.hidden = els.searchInput.value.length === 0;
+  els.clearFilters.hidden = !hasActiveFilters();
+}
+
+function renderList() {
+  els.cardsGrid.replaceChildren(...state.items.map(createCard));
+  const active = hasActiveFilters();
+  const isEmpty = state.items.length === 0;
+  els.emptyState.hidden = state.loading || !isEmpty;
+
+  if (!els.emptyState.hidden) {
+    els.emptyTitle.textContent = active ? 'No statements match those filters.' : 'The archive is waiting for its first statement.';
+    els.emptyText.textContent = active
+      ? 'Try a different name, place or affiliation, or clear the filters to see the whole record.'
+      : 'Open the upload desk to add the first sourced statement, with its evidence, speaker, date and place.';
+    els.emptyClear.hidden = !active;
+  }
+
+  if (state.total === 0) {
+    els.resultSummary.textContent = active ? 'No statements match these filters.' : 'No statements on record yet.';
+  } else {
+    els.resultSummary.textContent = `Showing ${state.items.length} of ${state.total} ${plural(state.total, 'statement', 'statements')}${active ? ' matching your filters' : ''}.`;
+  }
+  els.clearFilters.hidden = !active;
+  syncLoadMore();
+}
+
+function setGridLoading(active) {
+  els.cardsGrid.classList.toggle('isLoading', active);
+  els.cardsGrid.setAttribute('aria-busy', active ? 'true' : 'false');
+  if (active && state.items.length === 0) {
+    els.cardsGrid.replaceChildren(createSkeletonCard(), createSkeletonCard(), createSkeletonCard());
+  }
+}
+
+function renderLoadError(message) {
+  els.resultSummary.textContent = 'The record could not be loaded.';
+  els.loadMore.hidden = true;
+  els.emptyState.hidden = true;
+  els.cardsGrid.replaceChildren(
+    h('div', { class: 'emptyState' },
+      h('div', { class: 'emptyMark', 'aria-hidden': 'true' }, iconBox('alert')),
+      h('h3', { text: 'We could not reach the archive.' }),
+      h('p', { text: message || 'Check your connection and try again.' }),
+      h('div', { class: 'emptyActions' },
+        h('button', { class: 'button buttonInk', type: 'button', on: { click: () => loadStatements({ reset: true, updateFeature: true }) } }, 'Try again')
+      )
+    )
+  );
+}
+
+async function loadStatements({ reset = false, updateFeature = false } = {}) {
+  const myRequest = ++requestSeq;
+  if (state.abortController) state.abortController.abort();
+  const controller = new AbortController();
+  state.abortController = controller;
+  const offset = reset ? 0 : state.items.length;
+
+  if (reset) {
+    state.loading = true;
+    state.loadingMore = false;
+    setGridLoading(true);
+  } else {
+    state.loadingMore = true;
+    syncLoadMore();
+  }
+
+  const params = new URLSearchParams();
+  params.set('limit', String(PAGE_SIZE));
+  params.set('offset', String(offset));
+  if (state.filters.q) params.set('q', state.filters.q);
+  if (state.filters.party) params.set('party', state.filters.party);
+  if (state.filters.type) params.set('type', state.filters.type);
+  params.set('sort', state.filters.sort);
+
+  try {
+    const data = await fetchJson(`/api/statements?${params.toString()}`, { signal: controller.signal });
+    if (myRequest !== requestSeq) return;
+    state.items = reset ? data.items : [...state.items, ...data.items];
+    state.total = data.total;
+    state.hasMore = state.items.length < data.total;
+    state.stats = data.stats;
+    state.integrity = data.integrity;
+    state.loading = false;
+    state.loadingMore = false;
+    state.abortController = null;
+
+    if (updateFeature) renderFeature(data.items[0] || null);
+    updateStats(data.stats);
+    renderIntegritySummary(data.integrity);
+    setGridLoading(false);
+    renderList();
+  } catch (error) {
+    if (error.name === 'AbortError' || myRequest !== requestSeq) return;
+    state.loading = false;
+    state.loadingMore = false;
+    state.abortController = null;
+    setGridLoading(false);
+    if (reset) {
+      renderLoadError(error.message);
+    } else {
+      syncLoadMore();
+      showToast(error.message || 'Could not load more statements.', true);
+    }
+  }
+}
+
+function cancelPendingRequests() {
+  requestSeq += 1;
+  if (state.abortController) {
+    state.abortController.abort();
+    state.abortController = null;
+  }
+  clearTimeout(searchTimer);
+  state.loading = false;
+  state.loadingMore = false;
+  setGridLoading(false);
+  syncLoadMore();
+}
+
+function resetFiltersState() {
+  clearTimeout(searchTimer);
+  state.filters = { q: '', party: '', type: '', sort: 'newest' };
+  els.searchInput.value = '';
+  syncFilterControls();
+}
+
+function clearAllFilters() {
+  clearTimeout(searchTimer);
+  resetFiltersState();
+  loadStatements({ reset: true });
+}
+
+/* Integrity controls */
+function renderIntegritySummary(integrity) {
+  if (state.verifyBusy || !integrity) return;
+  const ok = Boolean(integrity.ok);
+  els.verifyResult.classList.remove('isOk', 'isBad', 'isNeutral');
+  els.verifyResult.classList.add(ok ? 'isOk' : 'isBad');
+  setIcon(els.verifyIcon, ok ? 'shield' : 'alert');
+  els.verifyTitleText.textContent = ok ? 'Seals intact' : 'Seal check failed';
+  els.verifyDetail.textContent = ok
+    ? `${integrity.records} ${plural(integrity.records, 'record', 'records')} linked in one tamper evident chain. Run a full check to verify the stored files too.`
+    : 'One or more entries no longer match the sealed chain. Treat the archive as compromised until it is reviewed.';
+  els.verifyButtonText.textContent = 'Verify the whole archive';
+}
+
+function setVerifyBusy(active) {
+  state.verifyBusy = active;
+  els.verifyButton.disabled = active;
+  els.verifyButtonText.textContent = active ? 'Checking every seal...' : 'Verify the whole archive';
+}
+
+async function verifyArchive() {
+  if (state.verifyBusy) return;
+  setVerifyBusy(true);
+  els.verifyResult.classList.remove('isOk', 'isBad', 'isNeutral');
+  els.verifyTitleText.textContent = 'Checking seals and stored files';
+  els.verifyDetail.textContent = 'Recomputing the chain and comparing every stored file with its fingerprint.';
+  try {
+    const data = await fetchJson('/api/integrity');
+    const ok = Boolean(data.ok);
+    els.verifyResult.classList.remove('isNeutral');
+    els.verifyResult.classList.add(ok ? 'isOk' : 'isBad');
+    setIcon(els.verifyIcon, ok ? 'shield' : 'alert');
+    els.verifyTitleText.textContent = ok ? 'Archive verified' : 'Integrity check failed';
+    els.verifyDetail.textContent = ok
+      ? `${data.records} sealed ${plural(data.records, 'record', 'records')} and ${data.filesChecked} stored ${plural(data.filesChecked, 'file', 'files')} matched their fingerprints. Checked ${formatChecked(data.checkedAt)}.`
+      : 'A record seal or stored file did not match. Do not rely on the affected entries until they are reviewed.';
+  } catch (error) {
+    els.verifyResult.classList.remove('isOk', 'isNeutral');
+    els.verifyResult.classList.add('isBad');
+    setIcon(els.verifyIcon, 'alert');
+    els.verifyTitleText.textContent = 'Verification could not run';
+    els.verifyDetail.textContent = error.message || 'Try again in a moment.';
+  } finally {
+    setVerifyBusy(false);
+  }
+}
+
+/* Dialogs */
+function syncModalBodyState() {
+  document.body.classList.toggle('modalOpen', els.detailDialog.open || els.deskDialog.open);
+}
+
+function openDialog(dialog) {
+  if (!dialog.open) dialog.showModal();
+  document.body.classList.add('modalOpen');
+}
+
+function detailFact(iconName, label, content) {
+  const valueNode = typeof content === 'string'
+    ? h('span', { class: 'factValue', text: content })
+    : h('div', { class: 'factValue' }, content);
+  return h('div', { class: 'detailFact' },
+    h('span', { class: 'factIcon' }, iconBox(iconName)),
+    h('div', {}, h('span', { class: 'factLabel', text: label }), valueNode)
+  );
+}
+
+function renderDetailLoading() {
+  els.detailContent.replaceChildren(
+    h('div', { class: 'detailLoading', 'aria-busy': 'true' },
+      h('div', { class: 'skeleton detailLoadingMedia' }),
+      h('div', { class: 'skeleton skeletonLine' }),
+      h('div', { class: 'skeleton skeletonLine' }),
+      h('div', { class: 'skeleton skeletonLine short' }),
+      h('p', { class: 'fieldHint', text: 'Opening the record...' })
+    )
+  );
+}
+
+function renderDetailError(message) {
+  els.detailContent.replaceChildren(
+    h('div', { class: 'detailError' },
+      h('h2', { text: 'We could not open this record.' }),
+      h('p', { text: message || 'The archive did not return the statement.' }),
+      h('div', { class: 'emptyActions' },
+        h('button', {
+          class: 'button buttonInk',
+          type: 'button',
+          on: { click: () => openDetail(detailState.requestedId) }
+        }, 'Try again')
+      )
+    )
+  );
+}
+
+function renderDetail(item) {
+  const mediaIndex = Math.min(detailState.mediaIndex, item.media.length - 1);
+  detailState.mediaIndex = mediaIndex;
+  const media = item.media[mediaIndex];
+  const mediaBox = h('div', { class: 'detailMedia' });
+
+  if (media.kind === 'video') {
+    const video = h('video', { props: { controls: true, playsInline: true, preload: 'metadata' } });
+    video.src = media.url;
+    mediaBox.append(video);
+  } else {
+    mediaBox.append(h('img', { src: media.url, alt: `Evidence image for ${item.speaker}`, decoding: 'async' }));
+  }
+
+  const mediaLabel = media.kind === 'video'
+    ? 'Video evidence'
+    : item.media.length > 1 ? `Image ${mediaIndex + 1} of ${item.media.length}` : 'Image evidence';
+  mediaBox.append(h('span', { class: 'detailMediaBadge' }, iconBox(media.kind === 'video' ? 'film' : 'image'), mediaLabel));
+
+  const content = [mediaBox];
+
+  if (item.media.length > 1) {
+    const thumbs = h('div', { class: 'detailThumbs', role: 'group', 'aria-label': 'Choose an image' });
+    item.media.forEach((entry, index) => {
+      const button = h('button', {
+        class: `thumbButton${index === mediaIndex ? ' isActive' : ''}`,
+        type: 'button',
+        'aria-label': `View image ${index + 1} of ${item.media.length}`,
+        'aria-pressed': index === mediaIndex ? 'true' : 'false',
+        on: {
+          click: () => {
+            detailState.mediaIndex = index;
+            renderDetail(item);
+          }
+        }
+      }, h('img', { src: entry.url, alt: '' }));
+      thumbs.append(button);
+    });
+    content.push(thumbs);
+  }
+
+  let sourceNode;
+  if (item.sourceUrl) {
+    sourceNode = h('a', {
+      class: 'sourceLink',
+      href: item.sourceUrl,
+      target: '_blank',
+      rel: 'noopener noreferrer nofollow'
+    }, formatHostname(item.sourceUrl), iconBox('external'));
+  } else {
+    sourceNode = h('span', { class: 'factValue sourceNone', text: 'No external link supplied' });
+  }
+
+  const sealOk = Boolean(item.integrity && item.integrity.ok);
+  const sealPanel = h('div', { class: `sealPanel${sealOk ? '' : ' isBad'}` },
+    h('span', { class: 'sealPanelIcon' }, iconBox(sealOk ? 'shield' : 'alert')),
+    h('div', {},
+      h('strong', { text: sealOk ? 'Integrity verified' : 'Seal mismatch detected' }),
+      h('small', { text: `Seal ${item.seal || 'unavailable'} on the archive chain` })
+    )
+  );
+
+  const side = h('aside', { class: 'detailSide', 'aria-label': 'Statement details' },
+    detailFact('pin', 'Where it was said', item.location),
+    detailFact('calendar', 'When it was said', formatLongDate(item.saidOn)),
+    detailFact('layers', 'Political affiliation', item.partyName),
+    detailFact('link', 'Source', sourceNode),
+    sealPanel,
+    h('p', {
+      class: 'detailSideNote',
+      text: sealOk
+        ? 'The seal is checked against the archive\'s private signing key every time this entry is opened.'
+        : 'This entry no longer matches its seal. Treat it with caution and rely on the original source.'
+    })
+  );
+
+  const main = h('div', { class: 'detailMain' },
+    h('div', { class: 'detailTopMeta' }, makePartyPill(item), makeDateLabel(item.saidOn)),
+    h('h2', { class: 'detailSpeaker', id: 'detailHeading', text: item.speaker }),
+    h('p', { class: 'detailKicker', text: 'What was said' }),
+    h('p', { class: 'detailQuote', text: item.summary }),
+    h('p', { class: 'detailRecorded', text: `Added to the archive on ${formatAdded(item.createdAt)}.` })
+  );
+
+  content.push(h('div', { class: 'detailBody' }, main, side));
+  els.detailContent.replaceChildren(...content);
+}
+
+async function openDetail(id) {
+  detailState.requestedId = id;
+  detailState.item = null;
+  detailState.mediaIndex = 0;
+  const seq = ++detailState.seq;
+  openDialog(els.detailDialog);
+  renderDetailLoading();
+  try {
+    const data = await fetchJson(`/api/statements/${encodeURIComponent(id)}`);
+    if (seq !== detailState.seq) return;
+    detailState.item = data.item;
+    renderDetail(data.item);
+  } catch (error) {
+    if (seq !== detailState.seq) return;
+    renderDetailError(error.message);
+  }
+}
+
+/* Toasts */
+function showToast(message, isError = false) {
+  clearTimeout(toastTimer);
+  clearTimeout(toastHideTimer);
+  els.toastText.textContent = message;
+  els.toast.classList.toggle('isError', isError);
+  setIcon(els.toastIcon, isError ? 'alert' : 'check');
+  els.toast.hidden = false;
+  void els.toast.offsetWidth;
+  els.toast.classList.add('isVisible');
+  toastTimer = setTimeout(() => {
+    els.toast.classList.remove('isVisible');
+    toastHideTimer = setTimeout(() => { els.toast.hidden = true; }, 260);
+  }, 3800);
+}
+
+/* Desk: login and session */
+function setLoginError(message) {
+  els.loginError.textContent = message;
+  els.loginError.hidden = false;
+}
+
+function clearLoginError() {
+  els.loginError.hidden = true;
+  els.loginError.textContent = '';
+  els.accessKey.classList.remove('isInvalid');
+}
+
+function setLoginBusy(active) {
+  els.loginButton.disabled = active;
+  els.accessKey.disabled = active;
+  els.loginButtonText.textContent = active ? 'Checking access key...' : 'Unlock the upload desk';
+}
+
+function setDeskView(view) {
+  const upload = view === 'upload';
+  els.deskLogin.hidden = upload;
+  els.deskUpload.hidden = !upload;
+  if (!upload) {
+    els.deskDialog.setAttribute('aria-label', 'Protected upload desk sign in');
+  } else {
+    els.deskDialog.setAttribute('aria-label', 'Publish a statement');
+  }
+}
+
+async function refreshSession() {
+  try {
+    const session = await fetchJson('/api/session');
+    state.csrf = session.authenticated ? session.csrf : null;
+  } catch {
+    /* Keep the page usable even if the session probe fails. */
+  }
+}
+
+async function openDesk() {
+  clearLoginError();
+  clearUploadError();
+  if (state.csrf) {
+    setDeskView('upload');
+  } else {
+    setDeskView('login');
+  }
+  openDialog(els.deskDialog);
+  if (!state.csrf) {
+    setTimeout(() => els.accessKey.focus(), 40);
+    try {
+      const session = await fetchJson('/api/session');
+      if (session.authenticated) {
+        state.csrf = session.csrf;
+        if (els.deskDialog.open) {
+          setDeskView('upload');
+          setTimeout(() => els.summary.focus(), 40);
+        }
+      }
+    } catch {
+      /* The sign in form remains available. */
+    }
+  } else {
+    setTimeout(() => els.summary.focus(), 40);
+  }
+}
+
+async function handleLogin(event) {
+  event.preventDefault();
+  clearLoginError();
+  const key = els.accessKey.value;
+  if (!key.trim()) {
+    els.accessKey.classList.add('isInvalid');
+    setLoginError('Enter the access key to continue.');
+    els.accessKey.focus();
+    return;
+  }
+  if (key.length > 512) {
+    els.accessKey.classList.add('isInvalid');
+    setLoginError('That access key is too long.');
+    els.accessKey.focus();
+    return;
+  }
+  setLoginBusy(true);
+  try {
+    const data = await fetchJson('/api/session', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ key })
+    });
+    state.csrf = data.csrf;
+    els.accessKey.value = '';
+    setDeskView('upload');
+    showToast('Upload desk unlocked.');
+    setTimeout(() => els.summary.focus(), 40);
+  } catch (error) {
+    els.accessKey.classList.add('isInvalid');
+    setLoginError(error.message || 'That access key is not correct.');
+    els.accessKey.focus();
+    els.accessKey.select();
+  } finally {
+    setLoginBusy(false);
+  }
+}
+
+async function handleSignOut() {
+  clearUploadError();
+  els.signOutButton.disabled = true;
+  try {
+    if (state.csrf) {
+      await fetch('/api/session', {
+        method: 'DELETE',
+        credentials: 'same-origin',
+        headers: { 'X-CSRF-Token': state.csrf }
+      });
+    }
+  } catch {
+    /* The local session is cleared below regardless. */
+  } finally {
+    state.csrf = null;
+    els.signOutButton.disabled = false;
+    setDeskView('login');
+    clearLoginError();
+    showToast('Signed out of the upload desk.');
+    setTimeout(() => els.accessKey.focus(), 40);
+  }
+}
+
+function toggleKeyVisibility() {
+  const show = els.accessKey.type === 'password';
+  els.accessKey.type = show ? 'text' : 'password';
+  els.keyReveal.setAttribute('aria-pressed', show ? 'true' : 'false');
+  els.keyReveal.setAttribute('aria-label', show ? 'Hide access key' : 'Show access key');
+  setIcon(els.keyReveal.firstElementChild, show ? 'eyeOff' : 'eye');
+}
+
+/* Desk: upload form */
+function updateSummaryCount() {
+  els.summaryCount.textContent = `${els.summary.value.length} / 600`;
+}
+
+function clearFieldInvalid(field) {
+  if (!field) return;
+  field.classList.remove('isInvalid');
+  field.removeAttribute('aria-invalid');
+}
+
+function clearUploadError() {
+  els.uploadError.hidden = true;
+  els.uploadError.textContent = '';
+  if (!els.uploadForm) return;
+  els.uploadForm.querySelectorAll('.isInvalid').forEach((node) => node.classList.remove('isInvalid'));
+  els.uploadForm.querySelectorAll('[aria-invalid]').forEach((node) => node.removeAttribute('aria-invalid'));
+}
+
+function showUploadError(message, field = null) {
+  els.uploadError.textContent = message;
+  els.uploadError.hidden = false;
+  if (field) {
+    field.classList.add('isInvalid');
+    field.setAttribute('aria-invalid', 'true');
+    if (typeof field.focus === 'function') field.focus({ preventScroll: true });
+    if (typeof field.scrollIntoView === 'function') field.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }
+}
+
+function applyPartyOtherVisibility() {
+  const isOther = els.party.value === 'other';
+  els.partyOtherWrap.hidden = !isOther;
+  els.partyOther.required = isOther;
+  if (!isOther) {
+    els.partyOther.value = '';
+    clearFieldInvalid(els.partyOther);
+  }
+}
+
+function isRealDate(iso) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+  if (!match) return false;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+}
+
+function validateSourceUrl(value) {
+  if (!value) return null;
+  if (value.length > 500 || /[<>"'`\s]/.test(value)) return 'Enter a plain web address without spaces or quote marks.';
+  let parsed;
+  try {
+    parsed = new URL(value);
+  } catch {
+    return 'Enter a complete source link starting with https:// or http://.';
+  }
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return 'The source link must start with https:// or http://.';
+  if (parsed.username || parsed.password) return 'Remove any login details from the source link.';
+  if (!parsed.hostname || parsed.hostname.length > 253) return 'The source link has an invalid host.';
+  return null;
+}
+
+function validateUploadForm() {
+  const summary = els.summary.value.trim();
+  if (summary.length < 12) return { message: 'Write at least 12 characters describing what was said.', field: els.summary };
+  if (summary.length > 600) return { message: 'Keep the summary to 600 characters or fewer.', field: els.summary };
+
+  const speaker = els.speaker.value.trim();
+  if (speaker.length < 2) return { message: 'Enter the name of the person who said it.', field: els.speaker };
+  if (speaker.length > 80) return { message: 'Keep the speaker name to 80 characters or fewer.', field: els.speaker };
+
+  const party = els.party.value;
+  if (!PARTY_SLUGS.has(party)) return { message: 'Choose a political affiliation from the list.', field: els.party };
+  if (party === 'other') {
+    const other = els.partyOther.value.trim();
+    if (other.length < 2) return { message: 'Name the party, movement or office for this affiliation.', field: els.partyOther };
+    if (other.length > 60) return { message: 'Keep the affiliation name to 60 characters or fewer.', field: els.partyOther };
+  }
+
+  const location = els.location.value.trim();
+  if (location.length < 2) return { message: 'Enter where the statement was made.', field: els.location };
+  if (location.length > 100) return { message: 'Keep the place to 100 characters or fewer.', field: els.location };
+
+  const saidOn = els.saidOn.value.trim();
+  if (!isRealDate(saidOn)) return { message: 'Choose the date the statement was made.', field: els.saidOn };
+  if (saidOn < MIN_DATE) return { message: 'Records begin on 1 June 2024.', field: els.saidOn };
+  if (saidOn > todayISO()) return { message: 'The date said cannot be in the future.', field: els.saidOn };
+
+  const sourceProblem = validateSourceUrl(els.sourceUrl.value.trim());
+  if (sourceProblem) return { message: sourceProblem, field: els.sourceUrl };
+
+  if (state.selectedFiles.length === 0) return { message: 'Add one video or between one and four images as evidence.', field: els.dropzone };
+
+  if (!els.attest.checked) return { message: 'Confirm the accuracy and sourcing declaration before publishing.', field: els.attest };
+  return null;
+}
+
+function revokePreviewUrls() {
+  for (const url of state.previewUrls) URL.revokeObjectURL(url);
+  state.previewUrls = [];
+}
+
+function renderFilePreviews() {
+  revokePreviewUrls();
+  els.filePreview.replaceChildren();
+  const files = state.selectedFiles;
+  els.filePreview.hidden = files.length === 0;
+  if (files.length === 0) return;
+
+  files.forEach((file, index) => {
+    let thumb;
+    if (file.type.startsWith('image/')) {
+      const objectUrl = URL.createObjectURL(file);
+      state.previewUrls.push(objectUrl);
+      thumb = h('span', { class: 'fileThumb' }, h('img', { src: objectUrl, alt: '' }));
+    } else {
+      thumb = h('span', { class: 'fileThumb' }, iconBox('film'));
+    }
+    const removeButton = h('button', {
+      class: 'fileRemove',
+      type: 'button',
+      'aria-label': `Remove ${file.name}`,
+      on: {
+        click: () => {
+          clearUploadError();
+          state.selectedFiles.splice(index, 1);
+          renderFilePreviews();
+        }
+      }
+    }, iconBox('close'));
+    els.filePreview.append(
+      h('div', { class: 'fileItem' },
+        thumb,
+        h('span', { class: 'fileInfo' }, h('span', { class: 'fileName', text: file.name }), h('span', { class: 'fileSize', text: formatBytes(file.size) })),
+        removeButton
+      )
+    );
+  });
+}
+
+function addFiles(fileList) {
+  const incoming = Array.from(fileList || []);
+  if (incoming.length === 0) return;
+  els.fileInput.value = '';
+  clearUploadError();
+
+  let problem = null;
+  const candidate = [...state.selectedFiles, ...incoming];
+  for (const file of incoming) {
+    if (!ALLOWED_FILE_TYPES.has(file.type)) {
+      problem = `"${file.name}" is not a supported file. Use MP4, WebM, JPEG, PNG or WebP.`;
+      break;
+    }
+    if (file.size <= 0) {
+      problem = `"${file.name}" is empty and cannot be added.`;
+      break;
+    }
+    const isVideo = file.type.startsWith('video/');
+    if (file.size > (isVideo ? MAX_VIDEO_BYTES : MAX_IMAGE_BYTES)) {
+      problem = isVideo
+        ? `"${file.name}" is larger than the 80 MB video limit.`
+        : `"${file.name}" is larger than the 8 MB image limit.`;
+      break;
+    }
+  }
+
+  const videos = candidate.filter((file) => file.type.startsWith('video/'));
+  const images = candidate.filter((file) => !file.type.startsWith('video/'));
+  if (!problem) {
+    if (videos.length > 1 || (videos.length === 1 && images.length > 0)) {
+      problem = 'Choose either one video or up to four images, not both. Remove the current evidence first to switch.';
+    } else if (videos.length === 1 && candidate.length > 1) {
+      problem = 'A statement can hold one video or up to four images, not both.';
+    } else if (images.length > MAX_FILES) {
+      problem = 'Add up to four images per statement.';
+    }
+  }
+
+  if (problem) {
+    showUploadError(problem, els.dropzone);
+    return;
+  }
+  state.selectedFiles = candidate;
+  renderFilePreviews();
+}
+
+function resetUploadForm() {
+  els.uploadForm.reset();
+  state.selectedFiles = [];
+  renderFilePreviews();
+  applyPartyOtherVisibility();
+  els.saidOn.value = todayISO();
+  updateSummaryCount();
+  clearUploadError();
+  setSubmitting(false);
+}
+
+function setSubmitting(active) {
+  els.publishButton.disabled = active;
+  els.signOutButton.disabled = active;
+  els.deskClose.disabled = active;
+  els.publishButtonText.textContent = active ? 'Publishing...' : 'Publish to the record';
+  if (active) {
+    els.uploadProgress.hidden = false;
+    els.uploadProgressBar.value = 0;
+    els.uploadProgressBar.max = 100;
+    els.uploadProgressPercent.textContent = '0%';
+    els.uploadProgressText.textContent = 'Uploading and sealing...';
+  } else {
+    els.uploadProgress.hidden = true;
+  }
+}
+
+function sendUpload(formData) {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', '/api/statements');
+    xhr.withCredentials = true;
+    xhr.timeout = 180000;
+    xhr.setRequestHeader('X-CSRF-Token', state.csrf || '');
+
+    xhr.upload.addEventListener('progress', (event) => {
+      if (!event.lengthComputable) return;
+      const percent = Math.min(100, Math.round((event.loaded / event.total) * 100));
+      els.uploadProgressBar.value = percent;
+      els.uploadProgressPercent.textContent = `${percent}%`;
+      els.uploadProgressText.textContent = percent < 100 ? 'Uploading evidence...' : 'Checking and sealing...';
+    });
+
+    xhr.addEventListener('load', () => {
+      let payload = null;
+      try {
+        payload = JSON.parse(xhr.responseText);
+      } catch {
+        payload = null;
+      }
+      if (xhr.status >= 200 && xhr.status < 300 && payload && payload.item) {
+        resolve(payload);
+        return;
+      }
+      const error = new Error(readErrorMessage(payload, 'The statement could not be published.'));
+      error.status = xhr.status;
+      error.code = payload && payload.error ? payload.error.code : null;
+      reject(error);
+    });
+    xhr.addEventListener('error', () => reject(new Error('The upload could not reach the archive. Check your connection and try again.')));
+    xhr.addEventListener('timeout', () => reject(new Error('The upload timed out. Try again with a smaller file.')));
+    xhr.send(formData);
+  });
+}
+
+async function handleUploadSubmit(event) {
+  event.preventDefault();
+  clearUploadError();
+  const problem = validateUploadForm();
+  if (problem) {
+    showUploadError(problem.message, problem.field);
+    return;
+  }
+
+  const formData = new FormData();
+  formData.append('summary', els.summary.value);
+  formData.append('speaker', els.speaker.value);
+  formData.append('party', els.party.value);
+  if (els.party.value === 'other') formData.append('partyOther', els.partyOther.value);
+  formData.append('location', els.location.value);
+  formData.append('saidOn', els.saidOn.value);
+  formData.append('sourceUrl', els.sourceUrl.value.trim());
+  formData.append('attest', 'yes');
+  for (const file of state.selectedFiles) formData.append('media', file, file.name);
+
+  setSubmitting(true);
+  try {
+    await sendUpload(formData);
+    resetUploadForm();
+    if (els.deskDialog.open) els.deskDialog.close();
+    resetFiltersState();
+    showToast('Statement published and sealed on the record.');
+    loadStatements({ reset: true, updateFeature: true });
+  } catch (error) {
+    setSubmitting(false);
+    if (error.status === 401 || error.code === 'CSRF_FAILED') {
+      state.csrf = null;
+      setDeskView('login');
+      setLoginError('Your session expired. Sign in again to publish your draft.');
+      setTimeout(() => els.accessKey.focus(), 40);
+    } else {
+      showUploadError(error.message || 'The statement could not be published.', error.status === 413 ? els.dropzone : null);
+    }
+  }
+}
+
+/* Events and startup */
+function bindEvents() {
+  const deskOpeners = [els.openDeskTop, els.openDeskHero, els.openDeskFooter, els.emptyUpload];
+  for (const button of deskOpeners) button.addEventListener('click', openDesk);
+
+  els.loadMore.addEventListener('click', () => loadStatements({ reset: false }));
+  els.verifyButton.addEventListener('click', verifyArchive);
+  els.clearFilters.addEventListener('click', clearAllFilters);
+  els.emptyClear.addEventListener('click', clearAllFilters);
+
+  const typeButtons = [
+    { node: els.typeAll, value: '' },
+    { node: els.typeVideo, value: 'video' },
+    { node: els.typeImage, value: 'image' }
+  ];
+  for (const entry of typeButtons) {
+    entry.node.addEventListener('click', () => {
+      if (state.filters.type === entry.value) return;
+      state.filters.type = entry.value;
+      syncFilterControls();
+      loadStatements({ reset: true });
+    });
+  }
+
+  els.partyFilter.addEventListener('change', () => {
+    state.filters.party = els.partyFilter.value;
+    syncFilterControls();
+    loadStatements({ reset: true });
+  });
+
+  els.sortFilter.addEventListener('change', () => {
+    state.filters.sort = els.sortFilter.value === 'oldest' ? 'oldest' : 'newest';
+    syncFilterControls();
+    loadStatements({ reset: true });
+  });
+
+  els.searchInput.addEventListener('input', () => {
+    state.filters.q = els.searchInput.value.trim();
+    els.searchClear.hidden = els.searchInput.value.length === 0;
+    els.clearFilters.hidden = !hasActiveFilters();
+    cancelPendingRequests();
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => loadStatements({ reset: true }), 280);
+  });
+
+  els.searchInput.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter') return;
+    event.preventDefault();
+    clearTimeout(searchTimer);
+    state.filters.q = els.searchInput.value.trim();
+    loadStatements({ reset: true });
+  });
+
+  els.searchClear.addEventListener('click', () => {
+    els.searchInput.value = '';
+    state.filters.q = '';
+    els.searchClear.hidden = true;
+    els.clearFilters.hidden = !hasActiveFilters();
+    clearTimeout(searchTimer);
+    loadStatements({ reset: true });
+    els.searchInput.focus();
+  });
+
+  els.detailDialog.addEventListener('click', (event) => {
+    if (event.target === els.detailDialog) els.detailDialog.close();
+  });
+  els.detailDialog.addEventListener('close', () => {
+    detailState.seq += 1;
+    detailState.item = null;
+    els.detailContent.replaceChildren();
+    syncModalBodyState();
+  });
+  els.detailClose.addEventListener('click', () => els.detailDialog.close());
+
+  els.deskDialog.addEventListener('click', (event) => {
+    if (event.target === els.deskDialog && !els.publishButton.disabled) els.deskDialog.close();
+  });
+  els.deskDialog.addEventListener('cancel', (event) => {
+    if (els.publishButton.disabled) event.preventDefault();
+  });
+  els.deskDialog.addEventListener('close', syncModalBodyState);
+  els.deskClose.addEventListener('click', () => {
+    if (!els.publishButton.disabled) els.deskDialog.close();
+  });
+
+  els.loginForm.addEventListener('submit', handleLogin);
+  els.accessKey.addEventListener('input', clearLoginError);
+  els.keyReveal.addEventListener('click', toggleKeyVisibility);
+  els.signOutButton.addEventListener('click', handleSignOut);
+
+  els.uploadForm.addEventListener('submit', handleUploadSubmit);
+  els.uploadForm.addEventListener('input', (event) => {
+    if (event.target && event.target.classList) clearFieldInvalid(event.target);
+    if (!els.uploadError.hidden) {
+      els.uploadError.hidden = true;
+      els.uploadError.textContent = '';
+    }
+  });
+  els.summary.addEventListener('input', updateSummaryCount);
+  els.party.addEventListener('change', () => {
+    clearFieldInvalid(els.party);
+    applyPartyOtherVisibility();
+    if (els.party.value === 'other') els.partyOther.focus();
+  });
+
+  els.dropzone.addEventListener('click', () => els.fileInput.click());
+  els.dropzone.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      els.fileInput.click();
+    }
+  });
+  els.fileInput.addEventListener('change', () => addFiles(els.fileInput.files));
+  els.dropzone.addEventListener('dragenter', (event) => {
+    event.preventDefault();
+    els.dropzone.classList.add('isDragging');
+  });
+  els.dropzone.addEventListener('dragover', (event) => {
+    event.preventDefault();
+    els.dropzone.classList.add('isDragging');
+  });
+  els.dropzone.addEventListener('dragleave', (event) => {
+    if (event.relatedTarget && els.dropzone.contains(event.relatedTarget)) return;
+    els.dropzone.classList.remove('isDragging');
+  });
+  els.dropzone.addEventListener('drop', (event) => {
+    event.preventDefault();
+    els.dropzone.classList.remove('isDragging');
+    addFiles(event.dataTransfer ? event.dataTransfer.files : []);
+  });
+  window.addEventListener('dragover', (event) => {
+    if (event.dataTransfer && Array.from(event.dataTransfer.types || []).includes('Files')) event.preventDefault();
+  });
+  window.addEventListener('drop', (event) => {
+    if (event.dataTransfer && Array.from(event.dataTransfer.types || []).includes('Files')) event.preventDefault();
+  });
+}
+
+function init() {
+  const ids = [
+    'openDeskTop', 'openDeskHero', 'openDeskFooter', 'emptyUpload',
+    'statStatements', 'statSpeakers', 'statParties', 'statSince', 'featureCard', 'ledgerCount',
+    'searchInput', 'searchClear', 'typeAll', 'typeVideo', 'typeImage', 'partyFilter', 'sortFilter',
+    'clearFilters', 'resultSummary', 'cardsGrid', 'emptyState', 'emptyTitle', 'emptyText', 'emptyClear',
+    'loadMore', 'verifyResult', 'verifyIcon', 'verifyTitleText', 'verifyDetail', 'verifyButton', 'verifyButtonText',
+    'detailDialog', 'detailClose', 'detailContent',
+    'deskDialog', 'deskClose', 'deskLogin', 'deskUpload', 'loginForm', 'accessKey', 'keyReveal',
+    'loginError', 'loginButton', 'loginButtonText', 'signOutButton',
+    'uploadForm', 'summary', 'summaryCount', 'speaker', 'party', 'partyOtherWrap', 'partyOther',
+    'location', 'saidOn', 'sourceUrl', 'dropzone', 'fileInput', 'filePreview', 'attest',
+    'uploadError', 'uploadProgress', 'uploadProgressText', 'uploadProgressBar', 'uploadProgressPercent',
+    'publishButton', 'publishButtonText', 'toast', 'toastText', 'toastIcon'
+  ];
+  els = {};
+  for (const id of ids) els[id] = getElement(id);
+
+  mountIcons();
+  els.saidOn.min = MIN_DATE;
+  els.saidOn.max = todayISO();
+  els.saidOn.value = todayISO();
+  applyPartyOtherVisibility();
+  updateSummaryCount();
+  syncFilterControls();
+  bindEvents();
+  refreshSession();
+  loadStatements({ reset: true, updateFeature: true });
+}
+
+init();
