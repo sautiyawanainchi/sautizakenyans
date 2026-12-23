@@ -13,10 +13,10 @@ export class HttpError extends Error {
 export const PARTIES = [
   { slug: 'uda', name: 'United Democratic Alliance', short: 'UDA', color: '#C79A18' },
   { slug: 'odm', name: 'Orange Democratic Movement', short: 'ODM', color: '#E46C0A' },
-  { slug: 'wiper', name: 'Wiper Democratic Movement', short: 'Wiper', color: '#16805C' },
+  { slug: 'wiper', name: 'Wiper Patriotic Front', short: 'WPF', color: '#16805C' },
   { slug: 'jubilee', name: 'Jubilee Party', short: 'Jubilee', color: '#B3261E' },
   { slug: 'fordkenya', name: 'Ford Kenya', short: 'Ford Kenya', color: '#1B6E8C' },
-  { slug: 'dcp', name: 'Democratic Congress Party', short: 'DCP', color: '#563D8C' },
+  { slug: 'dcp', name: 'Democracy for the Citizens Party', short: 'DCP', color: '#563D8C' },
   { slug: 'independent', name: 'Independent', short: 'Independent', color: '#5D625C' },
   { slug: 'other', name: 'Other affiliation', short: 'Other', color: '#5D625C' }
 ];

@@ -1282,6 +1282,10 @@ video {
   transition: transform 0.5s var(--ease);
 }
 
+.cardMedia video {
+  background: #0d100d;
+}
+
 .statementCard:hover .cardMedia img {
   transform: scale(1.035);
 }

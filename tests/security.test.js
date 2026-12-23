@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import fsp from 'node:fs/promises';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -420,6 +421,43 @@ test('records are append only and tampering breaks the seal and blocks media', a
   assert.equal(blocked.status, 409);
   assert.equal((await blocked.json()).error.code, 'MEDIA_INTEGRITY_FAILED');
   assert.equal(app.repo.getMedia(second.item.media[0].id).mime, 'image/png');
+});
+
+test('video posters are sealed, verified and refused when tampered', async (t) => {
+  const { base, config, app } = await makeServer(t);
+  const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01, 0x01, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0xff, 0xd9]);
+  const digest = (value) => crypto.createHash('sha256').update(value).digest('hex');
+  const videoName = `file_${'b'.repeat(32)}.mp4`;
+  const posterName = `poster_${'a'.repeat(32)}.jpg`;
+  const uploadsDir = path.join(config.dataDir, 'uploads');
+  await fsp.writeFile(path.join(uploadsDir, videoName), MP4);
+  await fsp.writeFile(path.join(uploadsDir, posterName), jpeg);
+  const fields = validateStatementFields(defaultFields({
+    summary: 'A video entry with an archive poster image attached.',
+    sourceUrl: ''
+  }));
+  const created = app.repo.insertStatement(fields, [{
+    kind: 'video', mime: 'video/mp4', ext: 'mp4', size: MP4.length, sha256: digest(MP4), diskName: videoName,
+    posterName, posterSha256: digest(jpeg), posterSize: jpeg.length
+  }]);
+  assert.match(created.media[0].posterUrl, /^\/api\/media\/md_[a-f0-9]{24}\/poster$/);
+
+  const poster = await fetch(`${base}${created.media[0].posterUrl}`);
+  assert.equal(poster.status, 200);
+  assert.equal(poster.headers.get('content-type'), 'image/jpeg');
+  assert.equal(poster.headers.get('x-content-type-options'), 'nosniff');
+  assert.equal(poster.headers.get('content-security-policy'), "default-src 'none'; sandbox");
+  assert.deepEqual(Buffer.from(await poster.arrayBuffer()), jpeg);
+
+  const intact = await (await fetch(`${base}/api/integrity`)).json();
+  assert.deepEqual({ ok: intact.ok, filesChecked: intact.filesChecked }, { ok: true, filesChecked: 2 });
+
+  await fsp.writeFile(path.join(uploadsDir, posterName), Buffer.concat([Buffer.from('tampered'), jpeg]));
+  const blocked = await fetch(`${base}${created.media[0].posterUrl}`);
+  assert.equal(blocked.status, 409);
+  assert.equal((await blocked.json()).error.code, 'MEDIA_INTEGRITY_FAILED');
+  const broken = await (await fetch(`${base}/api/integrity`)).json();
+  assert.equal(broken.ok, false);
 });
 
 test('login attempts are rate limited and static path tricks do not expose files', async (t) => {

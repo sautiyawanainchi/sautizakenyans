@@ -21,6 +21,7 @@ const MAX_SESSIONS = 200;
 const SESSION_COOKIE = 'sauti_session';
 const STATEMENT_ID = /^st_[a-f0-9]{24}$/;
 const MEDIA_ID = /^md_[a-f0-9]{24}$/;
+const MEDIA_POSTER_PATH = /^\/api\/media\/(md_[a-f0-9]{24})\/poster$/;
 const PARTY_SLUGS = new Set(PARTIES.map((party) => party.slug));
 
 const STATIC_ROUTES = new Map([
@@ -444,6 +445,15 @@ export function createApp(config) {
         item.size
       );
       if (!intact) filesOk = false;
+      if (item.posterName) {
+        filesChecked += 1;
+        const posterIntact = await verifyFile(
+          path.join(repo.uploadsDir, item.posterName),
+          item.posterSha256,
+          item.posterSize
+        );
+        if (!posterIntact) filesOk = false;
+      }
     }
     sendJson(res, 200, {
       ok: chain.ok && filesOk,
@@ -530,6 +540,46 @@ export function createApp(config) {
     const stream = fs.createReadStream(filePath, { start, end });
     stream.on('error', () => {
       if (!res.headersSent) sendError(res, 500, 'MEDIA_READ_FAILED', 'The media could not be read.');
+      else res.destroy();
+    });
+    stream.pipe(res);
+  }
+
+  async function handleMediaPoster(req, res, id) {
+    if (!enforceLimit(req, res, mediaLimiter, 1800, 60 * 1000, 'Too many media requests.')) return;
+    const item = repo.getMedia(id);
+    if (!item || item.kind !== 'video' || !item.posterName || !item.posterSha256 || !item.posterSize) {
+      sendError(res, 404, 'NOT_FOUND', 'That video has no archive poster.');
+      return;
+    }
+    const posterPath = path.join(repo.uploadsDir, item.posterName);
+    if (!(await verifyFile(posterPath, item.posterSha256, item.posterSize))) {
+      sendError(res, 409, 'MEDIA_INTEGRITY_FAILED', 'The archive poster failed its integrity check and was not served.');
+      return;
+    }
+    const etag = `"${item.posterSha256}"`;
+    if (req.headers['if-none-match'] === etag) {
+      res.writeHead(304, { ETag: etag, 'Cache-Control': 'public, max-age=3600' });
+      res.end();
+      return;
+    }
+    res.writeHead(200, {
+      'Content-Type': 'image/jpeg',
+      'Content-Length': item.posterSize,
+      'Content-Disposition': 'inline; filename="sauti.poster.jpg"',
+      'Cache-Control': 'public, max-age=3600',
+      'ETag': etag,
+      'Content-Security-Policy': MEDIA_CSP,
+      'Cross-Origin-Resource-Policy': 'same-origin',
+      'X-Content-Type-Options': 'nosniff'
+    });
+    if (req.method === 'HEAD') {
+      res.end();
+      return;
+    }
+    const stream = fs.createReadStream(posterPath);
+    stream.on('error', () => {
+      if (!res.headersSent) sendError(res, 500, 'MEDIA_READ_FAILED', 'The archive poster could not be read.');
       else res.destroy();
     });
     stream.pipe(res);
@@ -651,6 +701,16 @@ export function createApp(config) {
         return;
       }
       await handleIntegrity(req, res);
+      return;
+    }
+
+    const posterMatch = MEDIA_POSTER_PATH.exec(pathname);
+    if (posterMatch) {
+      if (method !== 'GET' && method !== 'HEAD') {
+        sendError(res, 405, 'METHOD_NOT_ALLOWED', 'That method is not supported.', { Allow: 'GET, HEAD' });
+        return;
+      }
+      await handleMediaPoster(req, res, posterMatch[1]);
       return;
     }
 

@@ -242,6 +242,7 @@ function renderFeature(item) {
       props: { muted: true, loop: true, autoplay: true, playsInline: true, preload: 'metadata' },
       'aria-hidden': 'true'
     });
+    if (media.posterUrl) video.poster = media.posterUrl;
     video.src = media.url;
     mediaWrap.append(video);
   } else {
@@ -281,6 +282,7 @@ function createCard(item) {
       props: { muted: true, playsInline: true, preload: 'metadata' },
       'aria-hidden': 'true'
     });
+    if (media.posterUrl) video.poster = media.posterUrl;
     video.src = media.url;
     mediaWrap.append(
       video,
@@ -589,6 +591,7 @@ function renderDetail(item) {
 
   if (media.kind === 'video') {
     const video = h('video', { props: { controls: true, playsInline: true, preload: 'metadata' } });
+    if (media.posterUrl) video.poster = media.posterUrl;
     video.src = media.url;
     mediaBox.append(video);
   } else {

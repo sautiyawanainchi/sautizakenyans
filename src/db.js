@@ -28,6 +28,9 @@ function recordHash(prevHash, row, media, secret) {
       size: item.size,
       sha256: item.sha256,
       diskName: item.diskName,
+      posterName: item.posterName || null,
+      posterSha256: item.posterSha256 || null,
+      posterSize: item.posterSize || null,
       sortOrder: item.sortOrder
     }))
   });
@@ -43,7 +46,8 @@ function publicMedia(item) {
     kind: item.kind,
     mime: item.mime,
     size: item.size,
-    url: `/api/media/${item.id}`
+    url: `/api/media/${item.id}`,
+    posterUrl: item.posterName ? `/api/media/${item.id}/poster` : null
   };
 }
 
@@ -105,6 +109,9 @@ export function createRepository({ dataDir, appSecret }) {
       size INTEGER NOT NULL CHECK (size > 0),
       sha256 TEXT NOT NULL,
       diskName TEXT NOT NULL UNIQUE,
+      posterName TEXT,
+      posterSha256 TEXT,
+      posterSize INTEGER,
       sortOrder INTEGER NOT NULL,
       createdAt TEXT NOT NULL
     );
@@ -151,8 +158,8 @@ export function createRepository({ dataDir, appSecret }) {
 
   const media = {
     insert: db.prepare(`
-      INSERT INTO media (id, statementId, kind, mime, ext, size, sha256, diskName, sortOrder, createdAt)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO media (id, statementId, kind, mime, ext, size, sha256, diskName, posterName, posterSha256, posterSize, sortOrder, createdAt)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `),
     byStatement: db.prepare('SELECT * FROM media WHERE statementId = ? ORDER BY sortOrder ASC, id ASC'),
     byId: db.prepare('SELECT * FROM media WHERE id = ?'),
@@ -192,6 +199,9 @@ export function createRepository({ dataDir, appSecret }) {
       size: item.size,
       sha256: item.sha256,
       diskName: item.diskName,
+      posterName: item.posterName || null,
+      posterSha256: item.posterSha256 || null,
+      posterSize: item.posterSize || null,
       sortOrder: index,
       createdAt
     }));
@@ -222,7 +232,8 @@ export function createRepository({ dataDir, appSecret }) {
       for (const item of storedMedia) {
         media.insert.run(
           item.id, item.statementId, item.kind, item.mime, item.ext,
-          item.size, item.sha256, item.diskName, item.sortOrder, item.createdAt
+          item.size, item.sha256, item.diskName, item.posterName,
+          item.posterSha256, item.posterSize, item.sortOrder, item.createdAt
         );
       }
       db.exec('COMMIT');
@@ -298,10 +309,18 @@ export function createRepository({ dataDir, appSecret }) {
       const expected = recordHash(previous, row, itemMedia, appSecret);
       const linked = safeEqualHex(row.prevHash, previous);
       const sealed = safeEqualHex(row.recordHash, expected);
+      const posterConsistent = itemMedia.every((item) => {
+        if (!item.posterName) return item.posterSha256 === null && item.posterSize === null;
+        return item.kind === 'video' &&
+          /^poster_[a-f0-9]{32}\.jpg$/.test(item.posterName) &&
+          typeof item.posterSha256 === 'string' && /^[a-f0-9]{64}$/.test(item.posterSha256) &&
+          Number.isInteger(item.posterSize) && item.posterSize > 0;
+      });
       const mediaConsistent =
         itemMedia.length === row.mediaCount &&
         itemMedia.length >= 1 &&
         itemMedia.length <= 4 &&
+        posterConsistent &&
         itemMedia.every((item, index) => item.kind === row.mediaKind && item.sortOrder === index);
       if ((!linked || !sealed || !mediaConsistent) && firstIssueSeq === null) {
         firstIssueSeq = row.seq;

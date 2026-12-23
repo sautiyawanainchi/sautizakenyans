@@ -1,0 +1,152 @@
+// Sourced seed records for the public archive.
+// Every entry quotes a published report linked in sourceUrl. Cards and the
+// motion graphic in seed/media are archive made visuals, not original footage.
+
+export const SEED_RECORDS = [
+  {
+    key: 'kalonzo2024',
+    summary: "I salute Kenya's Gen Z and I stand in solidarity with you. Your voices are being heard loudly and clearly throughout the country. National Assembly, are you listening and will you heed your constituent's demands to #RejectFinanceBill2024?",
+    speaker: 'Kalonzo Musyoka',
+    party: 'wiper',
+    partyNameAtTime: 'Wiper Democratic Movement',
+    location: 'Posted on X',
+    saidOn: '2024-06-20',
+    sourceUrl: 'https://the-star.co.ke/news/realtime/2024-06-20-i-salute-you-kalonzo-tells-gen-z-over-finance-bill-demos',
+    sourceName: 'The Star',
+    mediaFile: 'kalonzo2024.jpg',
+    cardLabel: 'On the Finance Bill',
+    template: 'cream'
+  },
+  {
+    key: 'ruto2024',
+    summary: 'Listening keenly to the people of Kenya who have said loudly that they want nothing to do with this Finance Bill 2024, I concede and therefore I will not sign the 2024 Finance Bill and it shall subsequently be withdrawn.',
+    speaker: 'William Ruto',
+    party: 'uda',
+    location: 'State House, Nairobi',
+    saidOn: '2024-06-26',
+    sourceUrl: 'https://the-star.co.ke/counties/north-eastern/2024-06-26-the-people-have-spoken-ive-withdrawn-finance-bill-ruto',
+    sourceName: 'The Star',
+    mediaFile: 'ruto2024.jpg',
+    cardLabel: 'On withdrawing the Finance Bill',
+    template: 'black'
+  },
+  {
+    key: 'gachagua2024',
+    summary: 'Please, I beseech you as your father, now that the President has given in to the wishes of the people, my sons and daughters, please make an announcement this evening to withdraw the protests.',
+    speaker: 'Rigathi Gachagua',
+    party: 'uda',
+    location: 'Mombasa',
+    saidOn: '2024-06-26',
+    sourceUrl: 'https://nation.africa/kenya/news/call-off-the-protests-gachagua-appeals-to-the-youth-4670552',
+    sourceName: 'Daily Nation',
+    mediaFile: 'gachagua2024.jpg',
+    cardLabel: 'Pleading with protesters',
+    template: 'green'
+  },
+  {
+    key: 'ruto2025',
+    summary: "Translated from Swahili: A person who is going to burn another person's business and property, such a person should be shot in the legs, taken to the hospital and then to court. They should not kill him but they should shoot the legs.",
+    speaker: 'William Ruto',
+    party: 'uda',
+    location: 'Kilimani, Nairobi',
+    saidOn: '2025-07-09',
+    sourceUrl: 'https://the-star.co.ke/news/2025-07-09-shoot-the-legs-ruto-directs-police-on-protest-looters',
+    sourceName: 'The Star',
+    mediaFile: 'ruto2025.jpg',
+    cardLabel: 'On policing protests',
+    template: 'red'
+  },
+  {
+    key: 'jubilee2026',
+    summary: "Let it be said plainly: a government that has been in power for a full term cannot keep campaigning against a man who left office in 2022. If retired President Kenyatta's presence is such a threat, it is only because his record still stands as a mirror this administration would rather not look into.",
+    speaker: 'Moitalel Ole Kenta',
+    party: 'jubilee',
+    location: 'Public statement, Kenya',
+    saidOn: '2026-08-13',
+    sourceUrl: 'https://the-star.co.ke/news/2026-08-13-let-uhuru-be-jubilee-party-fires-back-at-ruto',
+    sourceName: 'The Star',
+    mediaFile: 'jubilee2026.jpg',
+    cardLabel: 'Jubilee replies to Ruto',
+    template: 'cream'
+  },
+  {
+    key: 'junet2026',
+    summary: 'We have decided we are supporting President Ruto to go for a second term. I also want to tell Gachagua to stop lecturing us. We have made that decision by choice. We have sat down as a party and decided that the right person to lead this country after 2027 is President William Samoei Ruto.',
+    speaker: 'Junet Mohamed',
+    party: 'odm',
+    location: 'Chungwa House, Nairobi',
+    saidOn: '2026-12-01',
+    sourceUrl: 'https://the-star.co.ke/news/2026-12-01-junet-odm-is-not-subordinate-to-uda-in-broad-based-government',
+    sourceName: 'The Star',
+    mediaFile: 'junet2026.jpg',
+    cardLabel: 'On ODM and 2027',
+    template: 'black'
+  },
+  {
+    key: 'kalonzo2026',
+    summary: 'The IEBC must immediately suspend the intended award to MIRU pending independent scrutiny and resolution of the questions raised. No contract should be signed while these matters remain unanswered.',
+    speaker: 'Kalonzo Musyoka',
+    party: 'wiper',
+    location: 'Public statement, Kenya',
+    saidOn: '2026-12-02',
+    sourceUrl: 'https://tuko.co.ke/politics/648610-kalonzo-musyoka-threatens-boycott-2027-presidential-election-iebc-actions',
+    sourceName: 'Tuko',
+    mediaFile: 'kalonzo2026.jpg',
+    cardLabel: 'On the IEBC and 2027',
+    template: 'green'
+  },
+  {
+    key: 'ruto2026dec12',
+    summary: 'We must confront the painful events of 2024 and 2025. Lives were lost. Citizens were injured. Families grieved. Property was destroyed.',
+    speaker: 'William Ruto',
+    party: 'uda',
+    location: 'Nyayo National Stadium, Nairobi',
+    saidOn: '2026-12-12',
+    sourceUrl: 'https://the-star.co.ke/news/2026-12-12-ruto-cops-among-protest-victims-to-receive-compensation',
+    sourceName: 'The Star',
+    mediaFile: 'ruto2026dec12.jpg',
+    cardLabel: 'Jamhuri Day address',
+    template: 'red'
+  },
+  {
+    key: 'sifuna2026',
+    summary: "We want to tell him, don't put pressure on us with deadlines that by the end of the year we should have revealed our presidential candidate. Who told you? First tell us who your deputy is in 2027.",
+    speaker: 'Edwin Sifuna',
+    party: 'other',
+    partyOther: 'Linda Mwananchi Movement',
+    location: 'Buema, Bungoma County',
+    saidOn: '2026-12-19',
+    sourceUrl: 'https://the-star.co.ke/news/2026-12-19-sifuna-asks-ruto-to-name-his-2027-running-mate-first',
+    sourceName: 'The Star',
+    mediaFile: 'sifuna2026.jpg',
+    cardLabel: 'On the 2027 contest',
+    template: 'cream'
+  },
+  {
+    key: 'ruto2026dec21',
+    summary: 'Do not distort the facts. There is no day William Ruto said any young person should be shot. I dare them to show us where I said Gen Z, young people or protesters should be shot.',
+    speaker: 'William Ruto',
+    party: 'uda',
+    location: 'Baringo County',
+    saidOn: '2026-12-21',
+    sourceUrl: 'https://nairobileo.co.ke/news/article/32175/there-is-no-day-i-said-any-young-person-should-be-shot-ruto',
+    sourceName: 'Nairobi Leo',
+    mediaFile: 'ruto2026dec21.jpg',
+    cardLabel: 'Denying a shoot order',
+    template: 'black'
+  },
+  {
+    key: 'gachagua2026',
+    summary: 'Indeed, Mr. William Ruto! These are criminals? Our sons and daughters? Were they shot on the legs? Which shops were they looting? Which property were they burning? In which courts of law were our sons and daughters arraigned? Because it is public knowledge that these were not criminals, please produce them; their families need them!',
+    speaker: 'Rigathi Gachagua',
+    party: 'dcp',
+    location: 'Public statement, Kenya',
+    saidOn: '2026-12-23',
+    sourceUrl: 'https://nairobileo.co.ke/news/article/32221/gachagua-fires-back-at-ruto-after-denying-ordering-police-to-shoot-protesters',
+    sourceName: 'Nairobi Leo',
+    mediaFile: 'gachagua2026.webm',
+    posterFile: 'gachagua2026.jpg',
+    cardLabel: 'Answering the President',
+    template: 'motion'
+  }
+];
