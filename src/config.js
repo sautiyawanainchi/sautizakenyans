@@ -54,6 +54,10 @@ export function readConfig(env = process.env, rootDir = ROOT_DIR) {
   if (appSecret.length < 32) {
     throw new Error('APP_SECRET must be at least 32 characters. Add a strong random value to .env.');
   }
+  const archiveAdminToken = String(env.ARCHIVE_ADMIN_TOKEN || '');
+  if (archiveAdminToken && archiveAdminToken.length < 32) {
+    throw new Error('ARCHIVE_ADMIN_TOKEN must be at least 32 characters when set.');
+  }
   const port = Number(env.PORT || 3000);
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
     throw new Error('PORT must be a number between 1 and 65535.');
@@ -82,6 +86,7 @@ export function readConfig(env = process.env, rootDir = ROOT_DIR) {
     host,
     port,
     appSecret,
+    archiveAdminToken,
     dataDir,
     publicDir: path.join(rootDir, 'public'),
     vercel: onVercel,
