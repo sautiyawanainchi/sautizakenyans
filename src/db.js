@@ -64,6 +64,21 @@ function recordHash(prevHash, row, media, secret) {
     .digest('hex');
 }
 
+function archiveEventHash(prevHash, row, secret) {
+  const body = JSON.stringify({
+    version: 1,
+    seq: row.seq,
+    statementId: row.statementId,
+    statementHash: row.statementHash,
+    reason: row.reason,
+    archivedAt: row.archivedAt
+  });
+  return crypto
+    .createHmac('sha256', secret)
+    .update(`sauti.archive.v1\n${prevHash}\n${body}`)
+    .digest('hex');
+}
+
 function publicMedia(item) {
   return {
     id: item.id,
@@ -152,6 +167,16 @@ export function createRepository({ dataDir, appSecret }) {
       UNIQUE (ipHash, fingerprint)
     );
 
+    CREATE TABLE IF NOT EXISTS archive_events (
+      seq INTEGER PRIMARY KEY AUTOINCREMENT,
+      statementId TEXT NOT NULL UNIQUE REFERENCES statements(id) ON DELETE RESTRICT,
+      statementHash TEXT NOT NULL,
+      reason TEXT NOT NULL,
+      archivedAt TEXT NOT NULL,
+      prevHash TEXT NOT NULL,
+      eventHash TEXT NOT NULL
+    );
+
     CREATE TRIGGER IF NOT EXISTS statementsAreAppendOnlyUpdate
     BEFORE UPDATE ON statements
     BEGIN
@@ -187,6 +212,18 @@ export function createRepository({ dataDir, appSecret }) {
     BEGIN
       SELECT RAISE(ABORT, 'submission guards are append only');
     END;
+
+    CREATE TRIGGER IF NOT EXISTS archiveEventsAreAppendOnlyUpdate
+    BEFORE UPDATE ON archive_events
+    BEGIN
+      SELECT RAISE(ABORT, 'archive events are append only');
+    END;
+
+    CREATE TRIGGER IF NOT EXISTS archiveEventsAreAppendOnlyDelete
+    BEFORE DELETE ON archive_events
+    BEGIN
+      SELECT RAISE(ABORT, 'archive events are append only');
+    END;
   `);
 
   const statements = {
@@ -214,6 +251,17 @@ export function createRepository({ dataDir, appSecret }) {
   const guards = {
     find: db.prepare('SELECT statementId, createdAt FROM submission_guards WHERE ipHash = ? AND fingerprint = ?'),
     insert: db.prepare('INSERT INTO submission_guards (ipHash, fingerprint, statementId, createdAt) VALUES (?, ?, ?, ?)')
+  };
+
+  const archiveEvents = {
+    last: db.prepare('SELECT eventHash FROM archive_events ORDER BY seq DESC LIMIT 1'),
+    nextSequence: db.prepare('SELECT COALESCE(MAX(seq), 0) + 1 AS seq FROM archive_events'),
+    insert: db.prepare(`
+      INSERT INTO archive_events (seq, statementId, statementHash, reason, archivedAt, prevHash, eventHash)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
+    `),
+    byStatement: db.prepare('SELECT * FROM archive_events WHERE statementId = ?'),
+    all: db.prepare('SELECT * FROM archive_events ORDER BY seq ASC')
   };
 
   function attachMedia(rows) {
@@ -312,7 +360,9 @@ export function createRepository({ dataDir, appSecret }) {
   }
 
   function listStatements({ q = '', party = '', type = '', sort = 'newest', limit = 9, offset = 0 } = {}) {
-    const clauses = [];
+    const clauses = [
+      'NOT EXISTS (SELECT 1 FROM archive_events AS archived WHERE archived.statementId = statements.id)'
+    ];
     const params = [];
     if (q) {
       const needle = `%${escapeLike(q)}%`;
@@ -348,6 +398,50 @@ export function createRepository({ dataDir, appSecret }) {
       ...publicStatement(row, itemMedia),
       integrity: { ok: safeEqualHex(expected, row.recordHash), seal: row.recordHash.slice(0, 12) }
     };
+  }
+
+  function getArchiveStatus(id) {
+    const row = archiveEvents.byStatement.get(id);
+    if (!row) return null;
+    return {
+      statementId: row.statementId,
+      reason: row.reason,
+      archivedAt: row.archivedAt
+    };
+  }
+
+  function archiveStatement(id, reason) {
+    const statement = statements.byId.get(id);
+    if (!statement) {
+      throw new HttpError(404, 'NOT_FOUND', 'That statement is not in the archive.');
+    }
+
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      if (archiveEvents.byStatement.get(id)) {
+        throw new HttpError(409, 'ALREADY_ARCHIVED', 'That statement has already been archived.');
+      }
+      const previous = archiveEvents.last.get();
+      const prevHash = previous ? previous.eventHash : GENESIS_HASH;
+      const row = {
+        seq: Number(archiveEvents.nextSequence.get().seq),
+        statementId: id,
+        statementHash: statement.recordHash,
+        reason,
+        archivedAt: new Date().toISOString(),
+        prevHash
+      };
+      const eventHash = archiveEventHash(prevHash, row, appSecret);
+      archiveEvents.insert.run(
+        row.seq, row.statementId, row.statementHash, row.reason,
+        row.archivedAt, row.prevHash, eventHash
+      );
+      db.exec('COMMIT');
+      return { ...row, eventHash };
+    } catch (error) {
+      db.exec('ROLLBACK');
+      throw error;
+    }
   }
 
   function getMedia(id) {
@@ -392,11 +486,32 @@ export function createRepository({ dataDir, appSecret }) {
       }
       previous = row.recordHash;
     }
+    const statementsById = new Map(rows.map((row) => [row.id, row.recordHash]));
+    const archiveRows = archiveEvents.all.all();
+    let previousArchive = GENESIS_HASH;
+    let firstArchiveIssueSeq = null;
+    let firstArchiveIssueId = null;
+    for (let index = 0; index < archiveRows.length; index += 1) {
+      const row = archiveRows[index];
+      const expectedHash = archiveEventHash(previousArchive, row, appSecret);
+      const sequenceMatches = Number(row.seq) === index + 1;
+      const targetMatches = statementsById.get(row.statementId) === row.statementHash;
+      const linked = safeEqualHex(row.prevHash, previousArchive);
+      const sealed = safeEqualHex(row.eventHash, expectedHash);
+      if ((!sequenceMatches || !targetMatches || !linked || !sealed) && firstArchiveIssueSeq === null) {
+        firstArchiveIssueSeq = row.seq;
+        firstArchiveIssueId = row.statementId;
+      }
+      previousArchive = row.eventHash;
+    }
     return {
-      ok: firstIssueSeq === null,
+      ok: firstIssueSeq === null && firstArchiveIssueSeq === null,
       records: rows.length,
       firstIssueSeq,
-      firstIssueId
+      firstIssueId,
+      archiveEvents: archiveRows.length,
+      firstArchiveIssueSeq,
+      firstArchiveIssueId
     };
   }
 
@@ -409,6 +524,9 @@ export function createRepository({ dataDir, appSecret }) {
         MIN(saidOn) AS firstDate,
         MAX(saidOn) AS latestDate
       FROM statements
+      WHERE NOT EXISTS (
+        SELECT 1 FROM archive_events AS archived WHERE archived.statementId = statements.id
+      )
     `).get();
     return {
       statements: Number(row.statements),
@@ -426,6 +544,8 @@ export function createRepository({ dataDir, appSecret }) {
     insertStatement,
     listStatements,
     getStatement,
+    getArchiveStatus,
+    archiveStatement,
     getMedia,
     allMedia,
     verifyChain,
