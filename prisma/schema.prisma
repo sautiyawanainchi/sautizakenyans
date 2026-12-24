@@ -1,0 +1,77 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("PRISMA_DATABASE_URL")
+}
+
+model Statement {
+  seq              Int               @id
+  id               String            @unique @db.VarChar(64)
+  summary          String            @db.Text
+  speaker          String            @db.Text
+  party            String            @db.VarChar(32)
+  partyName        String            @map("party_name") @db.Text
+  location         String            @db.Text
+  saidOn           String            @map("said_on") @db.VarChar(10)
+  sourceUrl        String?           @map("source_url") @db.Text
+  mediaKind        String            @map("media_kind") @db.VarChar(12)
+  mediaCount       Int               @map("media_count")
+  createdAt        String            @map("created_at") @db.VarChar(40)
+  prevHash         String            @map("prev_hash") @db.Char(64)
+  recordHash       String            @map("record_hash") @db.Char(64)
+  media            Media[]
+  submissionGuards SubmissionGuard[]
+  archiveEvent     ArchiveEvent?
+
+  @@index([saidOn(sort: Desc), seq(sort: Desc)])
+  @@map("statements")
+}
+
+model Media {
+  id           String    @id @db.VarChar(64)
+  statementId  String    @map("statement_id") @db.VarChar(64)
+  kind         String    @db.VarChar(12)
+  mime         String    @db.VarChar(100)
+  ext          String    @db.VarChar(12)
+  size         Int
+  sha256       String    @db.Char(64)
+  diskName     String    @unique @map("disk_name") @db.VarChar(200)
+  posterName   String?   @map("poster_name") @db.VarChar(200)
+  posterSha256 String?   @map("poster_sha256") @db.Char(64)
+  posterSize   Int?      @map("poster_size")
+  sortOrder    Int       @map("sort_order")
+  createdAt    String    @map("created_at") @db.VarChar(40)
+  statement    Statement @relation(fields: [statementId], references: [id], onDelete: Restrict)
+
+  @@index([statementId, sortOrder, id])
+  @@map("media")
+}
+
+model SubmissionGuard {
+  id          Int       @id @default(autoincrement())
+  ipHash      String    @map("ip_hash") @db.Char(64)
+  fingerprint String    @db.Char(64)
+  statementId String    @unique @map("statement_id") @db.VarChar(64)
+  createdAt   String    @map("created_at") @db.VarChar(40)
+  statement   Statement @relation(fields: [statementId], references: [id], onDelete: Restrict)
+
+  @@unique([ipHash, fingerprint])
+  @@map("submission_guards")
+}
+
+model ArchiveEvent {
+  seq           Int       @id
+  statementId   String    @unique @map("statement_id") @db.VarChar(64)
+  statementHash String    @map("statement_hash") @db.Char(64)
+  reason        String    @db.Text
+  archivedAt    String    @map("archived_at") @db.VarChar(40)
+  prevHash      String    @map("prev_hash") @db.Char(64)
+  eventHash     String    @map("event_hash") @db.Char(64)
+  statement     Statement @relation(fields: [statementId], references: [id], onDelete: Restrict)
+
+  @@map("archive_events")
+}
