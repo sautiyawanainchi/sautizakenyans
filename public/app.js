@@ -56,7 +56,8 @@ const state = {
   maxImageBytes: DEFAULT_MAX_IMAGE_BYTES,
   selectedFiles: [],
   previewUrls: [],
-  verifyBusy: false
+  verifyBusy: false,
+  moderatorCredential: ''
 };
 
 const detailState = { item: null, mediaIndex: 0, seq: 0, requestedId: null };
@@ -539,7 +540,7 @@ async function verifyArchive() {
 
 /* Dialogs */
 function syncModalBodyState() {
-  document.body.classList.toggle('modalOpen', els.detailDialog.open || els.deskDialog.open);
+  document.body.classList.toggle('modalOpen', els.detailDialog.open || els.deskDialog.open || els.moderatorDialog.open);
 }
 
 function openDialog(dialog) {
@@ -581,6 +582,17 @@ function renderDetailError(message) {
           on: { click: () => openDetail(detailState.requestedId) }
         }, 'Try again')
       )
+    )
+  );
+}
+
+function renderArchivedNotice(message) {
+  detailState.item = null;
+  els.detailContent.replaceChildren(
+    h('div', { class: 'detailError archivedNotice' },
+      h('span', { class: 'emptyMark', 'aria-hidden': 'true' }, iconBox('alert')),
+      h('h2', { text: 'This record is no longer publicly available.' }),
+      h('p', { text: message || 'This information could not be verified.' })
     )
   );
 }
@@ -644,7 +656,7 @@ function renderDetail(item) {
     h('span', { class: 'sealPanelIcon' }, iconBox(sealOk ? 'shield' : 'alert')),
     h('div', {},
       h('strong', { text: sealOk ? 'Integrity verified' : 'Seal mismatch detected' }),
-      h('small', { text: `Seal ${item.seal || 'unavailable'} on the archive chain` })
+      h('small', {}, 'Seal ', h('span', { class: 'sealCode', text: item.seal || 'unavailable' }), ' on the archive chain')
     )
   );
 
@@ -659,7 +671,15 @@ function renderDetail(item) {
       text: sealOk
         ? 'The seal is checked against the archive\'s private signing key every time this entry is opened.'
         : 'This entry no longer matches its seal. Treat it with caution and rely on the original source.'
-    })
+    }),
+    state.moderatorCredential ? h('div', { class: 'detailArchiveAction' },
+      h('p', { text: 'Archiving permanently removes this statement and its media from public pages.' }),
+      h('button', {
+        class: 'button buttonRed buttonWide',
+        type: 'button',
+        on: { click: () => archiveStatement(item.id) }
+      }, 'Archive permanently')
+    ) : null
   );
 
   const main = h('div', { class: 'detailMain' },
@@ -688,7 +708,57 @@ async function openDetail(id) {
     renderDetail(data.item);
   } catch (error) {
     if (seq !== detailState.seq) return;
-    renderDetailError(error.message);
+    if (error.code === 'ARCHIVED') renderArchivedNotice(error.message);
+    else renderDetailError(error.message);
+  }
+}
+
+async function archiveStatement(id) {
+  if (!state.moderatorCredential) return;
+  const confirmed = window.confirm(
+    'Archive this statement permanently? It and its media will be removed from public lists and cannot be restored.'
+  );
+  if (!confirmed) return;
+
+  try {
+    const result = await fetchJson(`/api/admin/statements/${encodeURIComponent(id)}/archive`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${state.moderatorCredential}` }
+    });
+    renderArchivedNotice(result.reason);
+    showToast('Statement archived from public pages.');
+    loadStatements({ reset: true, updateFeature: true });
+  } catch (error) {
+    if (error.code === 'MODERATOR_UNAUTHORIZED') {
+      state.moderatorCredential = '';
+      els.moderatorAccessButton.textContent = 'Moderator access';
+      if (detailState.item) renderDetail(detailState.item);
+    }
+    showToast(error.message || 'The statement could not be archived.', true);
+  }
+}
+
+async function handleModeratorSubmit(event) {
+  event.preventDefault();
+  els.moderatorError.hidden = true;
+  els.moderatorSubmit.disabled = true;
+  try {
+    const credential = els.moderatorToken.value;
+    await fetchJson('/api/admin/session', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${credential}` }
+    });
+    state.moderatorCredential = credential;
+    els.moderatorAccessButton.textContent = 'Lock moderator tools';
+    els.moderatorDialog.close();
+    if (detailState.item) renderDetail(detailState.item);
+    showToast('Moderator tools unlocked for this tab.');
+  } catch (error) {
+    els.moderatorError.textContent = error.message || 'Moderator access could not be enabled.';
+    els.moderatorError.hidden = false;
+    els.moderatorToken.focus();
+  } finally {
+    els.moderatorSubmit.disabled = false;
   }
 }
 
@@ -743,6 +813,7 @@ function applySiteConfig(data) {
     }
   }
   if (els.githubPendingNote) els.githubPendingNote.hidden = linked;
+  els.moderatorAccessButton.hidden = data.archiveModerationEnabled !== true;
 }
 
 async function loadSiteConfig() {
@@ -1114,6 +1185,30 @@ function bindEvents() {
   });
   els.detailClose.addEventListener('click', () => els.detailDialog.close());
 
+  els.moderatorAccessButton.addEventListener('click', () => {
+    if (state.moderatorCredential) {
+      state.moderatorCredential = '';
+      els.moderatorAccessButton.textContent = 'Moderator access';
+      if (detailState.item) renderDetail(detailState.item);
+      showToast('Moderator tools locked.');
+      return;
+    }
+    els.moderatorError.hidden = true;
+    openDialog(els.moderatorDialog);
+    els.moderatorToken.focus();
+  });
+  els.moderatorClose.addEventListener('click', () => els.moderatorDialog.close());
+  els.moderatorDialog.addEventListener('click', (event) => {
+    if (event.target === els.moderatorDialog) els.moderatorDialog.close();
+  });
+  els.moderatorDialog.addEventListener('close', () => {
+    els.moderatorForm.reset();
+    els.moderatorError.hidden = true;
+    els.moderatorError.textContent = '';
+    syncModalBodyState();
+  });
+  els.moderatorForm.addEventListener('submit', handleModeratorSubmit);
+
   els.deskDialog.addEventListener('click', (event) => {
     if (event.target === els.deskDialog && !els.publishButton.disabled) els.deskDialog.close();
   });
@@ -1181,6 +1276,7 @@ function init() {
     'clearFilters', 'resultSummary', 'cardsGrid', 'emptyState', 'emptyTitle', 'emptyText', 'emptyClear',
     'loadMore', 'verifyResult', 'verifyIcon', 'verifyTitleText', 'verifyDetail', 'verifyButton', 'verifyButtonText',
     'detailDialog', 'detailClose', 'detailContent',
+    'moderatorAccessButton', 'moderatorDialog', 'moderatorClose', 'moderatorForm', 'moderatorToken', 'moderatorError', 'moderatorSubmit',
     'deskDialog', 'deskClose', 'deskUpload',
     'uploadForm', 'summary', 'summaryCount', 'speaker', 'party', 'partyOtherWrap', 'partyOther',
     'location', 'saidOn', 'sourceUrl', 'dropzone', 'fileInput', 'dropHint', 'fileLimits', 'filePreview', 'attest',
