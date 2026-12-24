@@ -18,7 +18,9 @@ import { parseUpload, removeTemporaryFiles, removeStoredFiles, verifyFile } from
 const STATEMENT_ID = /^st_[a-f0-9]{24}$/;
 const MEDIA_ID = /^md_[a-f0-9]{24}$/;
 const MEDIA_POSTER_PATH = /^\/api\/media\/(md_[a-f0-9]{24})\/poster$/;
+const ADMIN_ARCHIVE_PATH = /^\/api\/admin\/statements\/(st_[a-f0-9]{24})\/archive$/;
 const PARTY_SLUGS = new Set(PARTIES.map((party) => party.slug));
+const ARCHIVE_NOTICE = 'This information could not be verified.';
 
 const STATIC_ROUTES = new Map([
   ['/', ['index.html', 'text/html; charset=utf-8']],
@@ -123,12 +125,25 @@ function publicIntegrity(chain) {
   return { ok: chain.ok, records: chain.records };
 }
 
+function hasArchiveAdminToken(req, expectedToken, appSecret) {
+  const authorization = req.headers.authorization;
+  if (typeof authorization !== 'string' || !authorization.startsWith('Bearer ')) return false;
+  const token = authorization.slice('Bearer '.length);
+  if (!token || token.length > 512) return false;
+  const digest = (value) => crypto
+    .createHmac('sha256', appSecret)
+    .update(`sauti.admin.v1\n${value}`)
+    .digest();
+  return crypto.timingSafeEqual(digest(expectedToken), digest(token));
+}
+
 export function createApp(config) {
   const repo = createRepository({ dataDir: config.dataDir, appSecret: config.appSecret });
   const uploadLimiter = new RateLimiter();
   const listLimiter = new RateLimiter();
   const integrityLimiter = new RateLimiter();
   const mediaLimiter = new RateLimiter();
+  const moderationLimiter = new RateLimiter();
   const mediaIntegrityCache = new Map();
   const uploadLimitPerHour = config.uploadLimitPerHour || 30;
 
@@ -138,6 +153,7 @@ export function createApp(config) {
     listLimiter.prune(now);
     integrityLimiter.prune(now);
     mediaLimiter.prune(now);
+    moderationLimiter.prune(now);
   }, 10 * 60 * 1000);
   sweep.unref();
 
@@ -253,6 +269,11 @@ export function createApp(config) {
       sendError(res, 404, 'NOT_FOUND', 'That statement is not in the archive.');
       return;
     }
+    const archived = repo.getArchiveStatus(id);
+    if (archived) {
+      sendError(res, 410, 'ARCHIVED', archived.reason);
+      return;
+    }
     const item = repo.getStatement(id);
     if (!item) {
       sendError(res, 404, 'NOT_FOUND', 'That statement is not in the archive.');
@@ -269,8 +290,41 @@ export function createApp(config) {
       contributingUrl: githubUrl ? `${githubUrl}/blob/main/CONTRIBUTING.md` : null,
       maxVideoBytes: Math.min(config.maxVideoBytes, config.maxRequestBytes),
       maxImageBytes: Math.min(config.maxImageBytes, config.maxRequestBytes),
-      maxRequestBytes: config.maxRequestBytes
+      maxRequestBytes: config.maxRequestBytes,
+      archiveModerationEnabled: Boolean(config.archiveAdminToken)
     });
+  }
+
+  function authorizeArchiveAdmin(req, res) {
+    if (!config.archiveAdminToken) {
+      req.resume();
+      sendError(res, 503, 'MODERATION_DISABLED', 'Moderator access has not been configured.');
+      return false;
+    }
+    if (!requestIsSameOrigin(req)) {
+      req.resume();
+      sendError(res, 403, 'ORIGIN_REJECTED', 'This request did not come from the archive.', { Connection: 'close' });
+      return false;
+    }
+    if (!hasArchiveAdminToken(req, config.archiveAdminToken, config.appSecret)) {
+      if (!enforceLimit(req, res, moderationLimiter, 12, 15 * 60 * 1000, 'Too many failed moderator authentication attempts. Please wait before trying again.')) {
+        req.resume();
+        return false;
+      }
+      req.resume();
+      sendError(res, 401, 'MODERATOR_UNAUTHORIZED', 'The moderator key was not accepted.');
+      return false;
+    }
+    return true;
+  }
+
+  function rejectAdminRequestBody(req, res) {
+    const hasBody = req.headers['transfer-encoding'] !== undefined ||
+      (req.headers['content-length'] !== undefined && req.headers['content-length'] !== '0');
+    if (!hasBody) return false;
+    req.resume();
+    sendError(res, 400, 'UNEXPECTED_BODY', 'Moderator requests must not include a body.');
+    return true;
   }
 
   async function handleCreate(req, res) {
@@ -390,6 +444,10 @@ export function createApp(config) {
       sendError(res, 404, 'NOT_FOUND', 'That media item is not in the archive.');
       return;
     }
+    if (repo.getArchiveStatus(item.statementId)) {
+      sendError(res, 410, 'ARCHIVED', ARCHIVE_NOTICE);
+      return;
+    }
     if (!(await isMediaIntact(item))) {
       sendError(res, 409, 'MEDIA_INTEGRITY_FAILED', 'This stored file failed its integrity check and was not served.');
       return;
@@ -449,6 +507,10 @@ export function createApp(config) {
     const item = repo.getMedia(id);
     if (!item || item.kind !== 'video' || !item.posterName || !item.posterSha256 || !item.posterSize) {
       sendError(res, 404, 'NOT_FOUND', 'That video has no archive poster.');
+      return;
+    }
+    if (repo.getArchiveStatus(item.statementId)) {
+      sendError(res, 410, 'ARCHIVED', ARCHIVE_NOTICE);
       return;
     }
     const posterPath = path.join(repo.uploadsDir, item.posterName);
@@ -517,6 +579,35 @@ export function createApp(config) {
       return;
     }
     const pathname = url.pathname;
+
+    if (pathname === '/api/admin/session') {
+      if (method !== 'POST') {
+        req.resume();
+        sendError(res, 405, 'METHOD_NOT_ALLOWED', 'That method is not supported.', { Allow: 'POST' });
+        return;
+      }
+      if (rejectAdminRequestBody(req, res) || !authorizeArchiveAdmin(req, res)) return;
+      sendJson(res, 200, { authenticated: true });
+      return;
+    }
+
+    const archiveMatch = ADMIN_ARCHIVE_PATH.exec(pathname);
+    if (archiveMatch) {
+      if (method !== 'POST') {
+        req.resume();
+        sendError(res, 405, 'METHOD_NOT_ALLOWED', 'That method is not supported.', { Allow: 'POST' });
+        return;
+      }
+      if (rejectAdminRequestBody(req, res) || !authorizeArchiveAdmin(req, res)) return;
+      const archived = repo.archiveStatement(archiveMatch[1], ARCHIVE_NOTICE);
+      sendJson(res, 200, {
+        archived: true,
+        statementId: archived.statementId,
+        reason: archived.reason,
+        archivedAt: archived.archivedAt
+      });
+      return;
+    }
 
     if (pathname === '/api/config') {
       if (method !== 'GET' && method !== 'HEAD') {
