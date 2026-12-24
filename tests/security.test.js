@@ -57,6 +57,7 @@ async function makeServer(t, overrides = {}) {
     host: '127.0.0.1',
     port: 0,
     appSecret: APP_SECRET,
+    archiveAdminToken: '',
     dataDir: path.join(tempRoot, 'data'),
     publicDir: path.join(ROOT_DIR, 'public'),
     trustProxy: false,
@@ -131,8 +132,9 @@ test('media detection relies on file signatures and validates statement fields',
   assert.throws(() => validateStatementFields(defaultFields({ attest: '' })), HttpError);
 });
 
-test('configuration works without an admin key and adapts to Vercel', () => {
+test('configuration keeps moderation optional and adapts to Vercel', () => {
   assert.throws(() => readConfig({ APP_SECRET: 'short' }), /APP_SECRET/);
+  assert.throws(() => readConfig({ APP_SECRET: 'x'.repeat(32), ARCHIVE_ADMIN_TOKEN: 'short' }), /ARCHIVE_ADMIN_TOKEN/);
   assert.throws(() => readConfig({ APP_SECRET: 'x'.repeat(32), GITHUB_REPO_URL: 'https://example.org/repo' }), /GITHUB_REPO_URL/);
   assert.throws(() => readConfig({ APP_SECRET: 'x'.repeat(32), TRUST_PROXY: 'sometimes' }), /TRUST_PROXY/);
 
@@ -141,6 +143,7 @@ test('configuration works without an admin key and adapts to Vercel', () => {
   assert.equal(local.trustProxy, false);
   assert.equal(local.autoSeed, false);
   assert.equal(local.hsts, false);
+  assert.equal(local.archiveAdminToken, '');
   assert.equal(local.githubUrl, '');
   assert.equal(local.dataDir, '/srv/sauti/data');
   assert.equal(local.maxVideoBytes, 80 * 1024 * 1024);
@@ -195,13 +198,14 @@ test('public responses carry strict security headers and an empty archive starts
   assert.equal(payload.total, 0);
   assert.deepEqual(payload.integrity, { ok: true, records: 0 });
   assert.equal(payload.stats.statements, 0);
+  assert.equal((await fetch(`${base}/api/admin/session`, { method: 'POST' })).status, 503);
 
   const integrity = await (await fetch(`${base}/api/integrity`)).json();
   assert.equal(integrity.ok, true);
   assert.equal(integrity.records, 0);
 });
 
-test('the upload desk is public, same origin checked and no session route remains', async (t) => {
+test('the upload desk remains public and same-origin checked', async (t) => {
   const { base } = await makeServer(t);
   const first = await submit(base);
   assert.equal(first.status, 201, await first.clone().text());
@@ -242,6 +246,7 @@ test('the upload desk is public, same origin checked and no session route remain
   assert.equal(config.issuesUrl, null);
   assert.equal(config.maxVideoBytes, 120000);
   assert.equal(config.maxImageBytes, 50000);
+  assert.equal(config.archiveModerationEnabled, false);
 });
 
 test('public site config exposes repository links and upload limits when set', async (t) => {
@@ -249,7 +254,8 @@ test('public site config exposes repository links and upload limits when set', a
     githubUrl: 'https://github.com/example/sauti',
     maxVideoBytes: 12345,
     maxImageBytes: 5000,
-    maxRequestBytes: 20000
+    maxRequestBytes: 20000,
+    archiveAdminToken: 'test_moderator_key_0123456789abcdef'
   });
   const response = await fetch(`${base}/api/config`);
   assert.equal(response.status, 200);
@@ -260,7 +266,8 @@ test('public site config exposes repository links and upload limits when set', a
     contributingUrl: 'https://github.com/example/sauti/blob/main/CONTRIBUTING.md',
     maxVideoBytes: 12345,
     maxImageBytes: 5000,
-    maxRequestBytes: 20000
+    maxRequestBytes: 20000,
+    archiveModerationEnabled: true
   });
   const rejected = await fetch(`${base}/api/config`, { method: 'POST' });
   assert.equal(rejected.status, 405);
@@ -327,6 +334,96 @@ test('valid public uploads are sanitised, stored under random private names and 
   assert.equal((await fetch(`${base}/api/statements?party=${encodeURIComponent("uda' OR 1=1 --")}`)).status, 422);
 
   assert.equal(app.repo.count(), 1);
+});
+
+test('maintainers can permanently archive records without changing the sealed public ledger', async (t) => {
+  const token = 'test_moderator_key_0123456789abcdef';
+  const { base, app, config } = await makeServer(t, { archiveAdminToken: token });
+  const first = await (await submit(base)).json();
+  const second = await (await submit(base, defaultFields({ summary: 'A second verified statement stays public.' }))).json();
+
+  const denied = await fetch(`${base}/api/admin/session`, { method: 'POST' });
+  assert.equal(denied.status, 401);
+  assert.equal((await denied.json()).error.code, 'MODERATOR_UNAUTHORIZED');
+
+  const crossOrigin = await fetch(`${base}/api/admin/session`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}`, Origin: 'https://attacker.example' }
+  });
+  assert.equal(crossOrigin.status, 403);
+
+  const unlocked = await fetch(`${base}/api/admin/session`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` }
+  });
+  assert.equal(unlocked.status, 200);
+  assert.deepEqual(await unlocked.json(), { authenticated: true });
+
+  const unauthenticatedArchive = await fetch(`${base}/api/admin/statements/${first.item.id}/archive`, { method: 'POST' });
+  assert.equal(unauthenticatedArchive.status, 401);
+
+  const archived = await fetch(`${base}/api/admin/statements/${first.item.id}/archive`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` }
+  });
+  assert.equal(archived.status, 200);
+  const archivedPayload = await archived.json();
+  assert.deepEqual(archivedPayload, {
+    archived: true,
+    statementId: first.item.id,
+    reason: 'This information could not be verified.',
+    archivedAt: archivedPayload.archivedAt
+  });
+  assert.match(archivedPayload.archivedAt, /^\d{4}-\d{2}-\d{2}T/);
+
+  const repeatArchive = await fetch(`${base}/api/admin/statements/${first.item.id}/archive`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` }
+  });
+  assert.equal(repeatArchive.status, 409);
+  assert.equal((await repeatArchive.json()).error.code, 'ALREADY_ARCHIVED');
+
+  const listing = await (await fetch(`${base}/api/statements`)).json();
+  assert.equal(listing.total, 1);
+  assert.deepEqual(listing.items.map((item) => item.id), [second.item.id]);
+  assert.equal(listing.stats.statements, 1);
+  assert.equal(app.repo.count(), 2);
+  assert.equal(app.repo.stats().statements, 1);
+  assert.equal(app.repo.getStatement(first.item.id).summary, 'Leaders must listen to the young people of Kenya.');
+
+  const detail = await fetch(`${base}/api/statements/${first.item.id}`);
+  assert.equal(detail.status, 410);
+  const detailPayload = await detail.json();
+  assert.equal(detailPayload.error.code, 'ARCHIVED');
+  assert.equal(detailPayload.error.message, 'This information could not be verified.');
+  assert.equal(JSON.stringify(detailPayload).includes(first.item.summary), false);
+
+  const media = await fetch(`${base}${first.item.media[0].url}`);
+  assert.equal(media.status, 410);
+  assert.equal((await media.json()).error.code, 'ARCHIVED');
+  assert.equal((await fetch(`${base}${second.item.media[0].url}`)).status, 200);
+
+  const integrity = await (await fetch(`${base}/api/integrity`)).json();
+  assert.equal(integrity.ok, true);
+  assert.equal(integrity.records, 2);
+  assert.equal(integrity.filesChecked, 2);
+  assert.equal(app.repo.verifyChain().archiveEvents, 1);
+
+  const direct = new DatabaseSync(path.join(config.dataDir, 'sauti.db'));
+  assert.throws(
+    () => direct.prepare('UPDATE archive_events SET reason = ? WHERE statementId = ?').run('changed', first.item.id),
+    /archive events are append only/
+  );
+  assert.throws(
+    () => direct.prepare('DELETE FROM archive_events WHERE statementId = ?').run(first.item.id),
+    /archive events are append only/
+  );
+  direct.exec('DROP TRIGGER archiveEventsAreAppendOnlyUpdate');
+  direct.prepare('UPDATE archive_events SET reason = ? WHERE statementId = ?').run('tampered notice', first.item.id);
+  direct.close();
+
+  const tamperedIntegrity = await (await fetch(`${base}/api/integrity`)).json();
+  assert.equal(tamperedIntegrity.ok, false);
 });
 
 test('malicious, mismatched and oversized uploads are rejected without leaving files behind', async (t) => {
@@ -464,7 +561,7 @@ test('records are append only and tampering breaks the seal and blocks media', a
   assert.equal(app.repo.getMedia(second.item.media[0].id).mime, 'image/png');
 });
 
-test('video posters are sealed, verified and refused when tampered', async (t) => {
+test('video posters are sealed, verified, refused when tampered and hidden after archiving', async (t) => {
   const { base, config, app } = await makeServer(t);
   const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01, 0x01, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0xff, 0xd9]);
   const digest = (value) => crypto.createHash('sha256').update(value).digest('hex');
@@ -499,6 +596,12 @@ test('video posters are sealed, verified and refused when tampered', async (t) =
   assert.equal((await blocked.json()).error.code, 'MEDIA_INTEGRITY_FAILED');
   const broken = await (await fetch(`${base}/api/integrity`)).json();
   assert.equal(broken.ok, false);
+
+  app.repo.archiveStatement(created.id, 'This information could not be verified.');
+  const archivedVideo = await fetch(`${base}${created.media[0].url}`);
+  assert.equal(archivedVideo.status, 410);
+  const archivedPoster = await fetch(`${base}${created.media[0].posterUrl}`);
+  assert.equal(archivedPoster.status, 410);
 });
 
 test('the same network cannot publish the same statement twice and no raw address is stored', async (t) => {
