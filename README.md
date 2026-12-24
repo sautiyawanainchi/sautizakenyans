@@ -2,7 +2,7 @@
 
 **What they said. On the record.**
 
-Sauti ya Wananchi is a lightweight, secure public archive of statements by Kenyan political leaders from the Gen Z led protests of June 2024 to today. Every record carries a plain text summary, speaker, political affiliation, location, date, source link and uploaded media. Original records are sealed into a tamper evident hash chain and can never be edited or deleted through the application. Maintainers can optionally archive a record from public view without changing or deleting its sealed contents.
+Sauti ya Wananchi is a lightweight, secure public archive of statements by Kenyan political leaders from the Gen Z led protests of June 2024 to today. Every record carries a plain text summary, speaker, political affiliation, location, date, source link and uploaded media. Records are sealed into a tamper evident hash chain and can never be edited or deleted through the application.
 
 The archive is independent and nonpartisan. It is not affiliated with any political party or state office. The project is open source under the MIT License and welcomes issues and contributions on GitHub.
 
@@ -28,9 +28,9 @@ Requirements: Node.js 24 or newer (minimum 22.13 for `node:sqlite`) and npm.
    cp env.example .env
    ```
 
-   Edit `.env` and set `APP_SECRET` to a long random value of at least 32 characters. The upload desk is open to the public. To enable permanent record archiving, also set `ARCHIVE_ADMIN_TOKEN` to a separate random value of at least 32 characters, for example the output of `openssl rand -hex 32`. Leave it unset to disable moderator tools.
+   Edit `.env` and set `APP_SECRET` to a long random value of at least 32 characters. The upload desk is open to the public.
 
-   `.env` is ignored by git. Never commit it or share `APP_SECRET` or `ARCHIVE_ADMIN_TOKEN`.
+   `.env` is ignored by git. Never commit it or share `APP_SECRET`.
 
 3. Seed the archive on first run:
 
@@ -66,12 +66,6 @@ The public page lets anyone browse, search and filter the ledger without signing
 * Selecting a public card opens the full record with its media, source link and current seal status.
 * **Verify the whole archive** recomputes the hash chain and checks every stored media file and video poster against its stored SHA256 fingerprint.
 
-### Archiving a statement
-
-When `ARCHIVE_ADMIN_TOKEN` is configured, **Moderator access** appears in the archive footer. Enter the token to enable moderator tools for the current browser tab; it is held in memory only and cleared when the tab is closed or moderator tools are locked.
-
-From a statement detail view, a maintainer can permanently archive the statement after confirming the action. Archived statements disappear from public listings, search, featured content, public statistics and media routes. Opening an old statement link displays **“This information could not be verified.”** The original sealed statement and its media remain in storage; an append-only, separately sealed moderation event records the public reason. Archival cannot be reversed through the application.
-
 ### Adding a statement
 
 Choose **Add a statement** to open the public upload desk. No access key or account is needed. Complete the form, upload evidence, tick the attestation box and publish. The submission is checked, stored and sealed in one step. There is no edit or delete control afterwards.
@@ -99,10 +93,9 @@ Sauti ya Wananchi is built so that public access is open but the record cannot b
 
 ### Append only ledger
 
-* Statements, media metadata, submission guard records and archive events live in SQLite tables with triggers that abort every `UPDATE` and `DELETE`.
+* Statements, media metadata and submission guard records live in SQLite tables with triggers that abort every `UPDATE` and `DELETE`.
 * The application exposes only create, read and verify operations for records. There is no edit or delete route.
 * Each record stores the previous record hash and its own HMAC SHA256 seal over the canonical statement and media metadata. The chain begins from a fixed genesis value.
-* Archive events use a separate HMAC chain bound to the original statement seal. Full verification checks both chains.
 * Each stored file has its own SHA256 and byte size recorded inside the sealed chain. Seeded video posters are sealed in the same way.
 * Reordering, removing or rewriting database rows breaks the chain. Replacing, truncating or altering a stored file breaks its file check, and the media route refuses to serve it with an integrity error.
 * Full verification recomputes the chain and hashes every stored media file and poster. Opening a single record checks its seal against the chain.
@@ -115,7 +108,7 @@ Sauti ya Wananchi is built so that public access is open but the record cannot b
 * For each accepted submission the server stores a keyed HMAC hash of the client address and a content fingerprint built from the sanitised fields and media hashes. Raw IP addresses are never stored.
 * The guard row is written in the same transaction as the statement. If the same hashed address and content fingerprint already exist, the submission is refused with HTTP 409 and any uploaded files are removed.
 * The guard table is append only as well, so duplicate guards cannot be quietly cleared through the application.
-* When `TRUST_PROXY=true`, client addresses are read from the `X` real address or forwarded address headers set by a trusted proxy. When it is false, those headers are ignored and the socket address is used. On Vercel it defaults to true. Never enable proxy trust when clients connect to the app directly.
+* When `TRUST_PROXY=true`, client addresses are read from the `X` real address or forwarded address headers set by a trusted proxy. When it is false, those headers are ignored and the socket address is used. Never enable proxy trust when clients connect to the app directly.
 
 ### Text and link sanitisation
 
@@ -151,36 +144,12 @@ This project is open source under the [MIT License](LICENSE). Contributions of c
 
 Set `GITHUB_REPO_URL` in `.env` or the deployment environment to your repository address, for example `https://github.com/yourorg/sauti`. When it is set, the footer shows links to the source code, the issue tracker and the contributing guide. When it is empty, those links stay hidden and a short setup note is shown instead.
 
-## Deploying to Vercel
-
-The repository includes `vercel.json` and a catch all Node function at `api/[...path].js` that serves every `/api/*` route through the same request handler used by the local server. Static files in `public/` are served directly by Vercel.
-
-Environment variables to set in the Vercel project:
-
-* `APP_SECRET` is required and must be at least 32 characters. Use a fresh random value for production.
-* `ARCHIVE_ADMIN_TOKEN` is optional and must be at least 32 characters when set. It enables maintainer-only permanent archiving; keep it separate from `APP_SECRET`.
-* `GITHUB_REPO_URL` is optional and activates the footer links described above.
-* `UPLOAD_LIMIT_PER_HOUR` is optional and defaults to 30.
-* `TRUST_PROXY`, `AUTO_SEED` and `ENABLE_HSTS` default to true on Vercel. Set any of them to false to override.
-* `DATA_DIR` defaults to `/tmp/sauti` on Vercel because the deployment directory is read only.
-* `MAX_VIDEO_MB`, `MAX_IMAGE_MB` and `MAX_REQUEST_MB` default to 4, 4 and 4.5 on Vercel to stay under the platform request body cap.
-
-Important limits of Vercel Functions for this archive:
-
-* **Ephemeral storage.** The Vercel function filesystem is temporary and not shared between instances. With the current SQLite and local upload storage, records written under `/tmp/sauti` can disappear on a cold start or when another instance handles a request. `AUTO_SEED=true` restores the sourced seed archive whenever a fresh instance starts, which is useful for preview and interface review, but it is not durable storage for new public submissions.
-* **Request size cap.** Vercel Functions cap request bodies at about 4.5 MB. The Vercel defaults above keep the app inside that cap, which means large video uploads are not accepted by the function. Raising those values does not raise the platform cap.
-* **Durable production configuration is pending.** Before opening a live public archive on Vercel, connect durable storage for the SQLite ledger and uploaded media, or run the Node server on a host with a persistent disk. The storage choice, repository address, production domain and HTTPS settings will be supplied as the remaining configuration details.
-
-With those caveats understood, the included configuration is ready for a Vercel preview deploy: API routing, environment handling, proxy address trust, automatic seeding on fresh preview instances, security headers and upload limits all adapt automatically.
-
 ## API overview
 
 * `GET /api/config` returns public site configuration: repository links and active upload limits.
 * `GET /api/statements` lists records. Query parameters: `q`, `party`, `type`, `sort`, `limit`, `offset`.
-* `GET /api/statements/:id` returns one public record with its current seal check, or HTTP 410 with an archival notice.
+* `GET /api/statements/:id` returns one public record with its current seal check.
 * `POST /api/statements` publishes a multipart record. No session is needed; send `attest=yes`. Duplicate content from the same network returns 409.
-* `POST /api/admin/session` validates a maintainer token in the `Authorization: Bearer <token>` header.
-* `POST /api/admin/statements/:id/archive` permanently archives a statement. It requires the same maintainer token.
 * `GET /api/media/:id` serves verified media with Range support.
 * `GET /api/media/:id/poster` serves a verified video poster when one exists.
 * `GET /api/integrity` verifies the chain and every stored file.
@@ -191,7 +160,7 @@ Multipart fields: `summary`, `speaker`, `party`, optional `partyOther`, `locatio
 
 Runtime data is stored in `data/`, which is ignored by git:
 
-* `data/sauti.db` holds statements, media metadata, hashed submission guards and append-only archive events.
+* `data/sauti.db` holds statements, media metadata and hashed submission guards.
 * `data/uploads/` holds stored media and sealed posters, with random file names.
 * `data/tmp/` holds private temporary upload files during parsing.
 
@@ -201,20 +170,17 @@ Back up `data/`, `.env` and `APP_SECRET` together. `APP_SECRET` is required to v
 
 * `HOST` and `PORT` set the local listening address and port.
 * `APP_SECRET` is the signing secret for record seals and hashed client addresses. Minimum 32 characters.
-* `ARCHIVE_ADMIN_TOKEN` optionally enables maintainer-only permanent archiving. Minimum 32 characters when set; use a separate random value and never commit it.
-* `DATA_DIR` selects the database and upload directory. Defaults to `./data`, or `/tmp/sauti` on Vercel.
+* `DATA_DIR` selects the database and upload directory. Defaults to `./data`.
 * `UPLOAD_LIMIT_PER_HOUR` caps submissions per client address per hour.
 * `MAX_VIDEO_MB`, `MAX_IMAGE_MB` and `MAX_REQUEST_MB` set upload byte ceilings.
 * `TRUST_PROXY` enables reading the client address from trusted proxy headers.
 * `ENABLE_HSTS` sends HSTS headers when the site is served over HTTPS.
-* `AUTO_SEED` seeds an empty archive at startup. Local runs keep it off by default; Vercel enables it automatically.
+* `AUTO_SEED` seeds an empty archive at startup. It is off by default.
 * `GITHUB_REPO_URL` sets repository links for issues and contributions in the footer.
 
 ## Project layout
 
 * `server.js` starts the local Node server.
-* `api/[...path].js` is the Vercel serverless entry point for `/api/*`.
-* `vercel.json` configures Vercel rewrites and function settings.
 * `src/config.js` loads `.env` and validates configuration.
 * `src/security.js` holds sanitisation, validation, media signature detection, party definitions and rate limiting.
 * `src/db.js` owns the SQLite schema, append only triggers, hash chain, duplicate guards and queries.
