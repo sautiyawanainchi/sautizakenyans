@@ -134,7 +134,7 @@
         <div class="filterPanel" role="search" aria-label="Filter statements">
           <div class="searchWrap">
             <span class="searchIcon" dataIcon="search" aria-hidden="true"></span>
-            <input id="searchInput" type="search" placeholder="Search statements, leaders, parties, places..." aria-label="Search the public record" autocomplete="off" maxlength="100">
+            <input id="searchInput" type="search" placeholder="Search the record" aria-label="Search the public record" autocomplete="off" maxlength="100">
             <button class="searchClear" id="searchClear" type="button" aria-label="Clear search" hidden>
               <span dataIcon="close" aria-hidden="true"></span>
             </button>
@@ -311,6 +311,7 @@
         <a href="#record">Search the record</a>
         <a href="#verify">Check integrity</a>
         <button class="footerButton" id="openDeskFooter" type="button">Upload desk</button>
+        <button class="footerButton" id="moderatorAccessButton" type="button" hidden>Moderator access</button>
       </div>
       <div class="footerColumn">
         <h4>How we hold it</h4>
@@ -340,6 +341,25 @@
         <span dataIcon="close" aria-hidden="true"></span>
       </button>
       <div class="detailShell" id="detailContent"></div>
+    </div>
+  </dialog>
+
+  <dialog class="modal moderatorModal" id="moderatorDialog" aria-label="Moderator access">
+    <div class="moderatorWrap">
+      <button class="modalClose" id="moderatorClose" type="button" aria-label="Close moderator access">
+        <span dataIcon="close" aria-hidden="true"></span>
+      </button>
+      <form class="moderatorForm" id="moderatorForm">
+        <p class="eyebrow"><span class="eyebrowDot green"></span> Permanent record moderation</p>
+        <h2>Moderator access</h2>
+        <p class="moderatorLead">Enter the administrator token configured for this archive. It stays in memory only until this page is closed.</p>
+        <div class="moderatorField">
+          <label class="fieldLabel" for="moderatorToken">Administrator token</label>
+          <input id="moderatorToken" type="password" autocomplete="off" required>
+        </div>
+        <p class="moderatorError" id="moderatorError" role="alert" hidden></p>
+        <button class="button buttonInk buttonWide" id="moderatorSubmit" type="submit">Unlock moderator tools</button>
+      </form>
     </div>
   </dialog>
 
