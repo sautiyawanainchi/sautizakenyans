@@ -35,14 +35,6 @@ const PARTY_CLASSES = {
   other: 'partyOther'
 };
 
-const AFFILIATION_STATUS_LABELS = {
-  registered: 'Fully registered',
-  provisional: 'Provisionally registered',
-  movement: 'Movement',
-  independent: 'Independent',
-  other: 'Other'
-};
-
 const STATEMENT_ID_PATTERN = /^st_[a-f0-9]{24}$/;
 const ALLOWED_FILE_TYPES = new Set(['video/mp4', 'video/webm', 'image/jpeg', 'image/png', 'image/webp']);
 const DEFAULT_MAX_VIDEO_BYTES = 80 * 1024 * 1024;
@@ -872,14 +864,7 @@ function showToast(message, isError = false) {
 
 /* Searchable affiliation comboboxes */
 function affiliationDisplayName(party) {
-  if (!party) return '';
-  if (party.status === 'other' || !party.short) return party.name;
-  if (String(party.short).toLowerCase() === String(party.name).toLowerCase()) return party.name;
-  return `${party.name} (${party.short})`;
-}
-
-function affiliationStatusLabel(status) {
-  return AFFILIATION_STATUS_LABELS[status] || String(status || '');
+  return party ? party.name : '';
 }
 
 function normalizeAffiliationQuery(value) {
@@ -892,18 +877,15 @@ function normalizeAffiliationQuery(value) {
 }
 
 function preparePartyItem(party) {
-  const statusLabel = affiliationStatusLabel(party.status);
   const searchText = normalizeAffiliationQuery([
     party.name,
     party.short,
     party.code ? `code ${party.code}` : '',
     party.code,
-    statusLabel,
-    party.status,
     ...(party.aliases || []),
     ...(party.legacyNames || [])
   ].filter(Boolean).join(' '));
-  return { ...party, statusLabel, searchText };
+  return { ...party, searchText };
 }
 
 function setupAffiliationCombobox({ root, input, hidden, listbox, clearButton, allowEmpty, emptyLabel, onSelect }) {
@@ -918,8 +900,6 @@ function setupAffiliationCombobox({ root, input, hidden, listbox, clearButton, a
     name: emptyLabel || 'All affiliations',
     short: '',
     code: null,
-    status: 'all',
-    statusLabel: '',
     searchText: normalizeAffiliationQuery(emptyLabel || 'All affiliations')
   } : null;
 
@@ -956,10 +936,6 @@ function setupAffiliationCombobox({ root, input, hidden, listbox, clearButton, a
       fragment.append(h('div', { class: 'affiliationEmpty', role: 'presentation' }, 'No affiliations match that search.'));
     } else {
       visible.forEach((item, index) => {
-        const metaParts = [];
-        if (item.short && item.short !== item.name) metaParts.push(item.short);
-        if (item.code) metaParts.push(`Code ${item.code}`);
-        const statusClass = String(item.status || '').replace(/[^a-z0-9]/gi, '');
         const option = h('div', {
           class: 'affiliationOption',
           id: `${listbox.id}-opt-${index}`,
@@ -969,12 +945,8 @@ function setupAffiliationCombobox({ root, input, hidden, listbox, clearButton, a
           'data-index': String(index)
         },
           h('span', { class: 'affiliationMain' },
-            h('span', { class: 'affiliationName', text: item.name }),
-            metaParts.length ? h('span', { class: 'affiliationMeta', text: metaParts.join(' · ') }) : null
-          ),
-          item.status !== 'all' && item.statusLabel
-            ? h('span', { class: `affiliationStatus status-${statusClass}` }, item.statusLabel)
-            : null
+            h('span', { class: 'affiliationName', text: item.name })
+          )
         );
         fragment.append(option);
       });
@@ -1163,10 +1135,9 @@ function updatePartyRegisterCopy(register) {
   }
   const source = register.sourceLabel || 'Official political register';
   const asOf = register.asOf ? formatDate(register.asOf) : '';
-  const counts = `${register.registeredCount} fully registered and ${register.provisionalCount} provisionally registered parties`;
-  els.partyRegisterHint.textContent = `${source}${asOf ? ` register as at ${asOf}` : ''}: ${counts}. Search by name, abbreviation or registration code.`;
+  els.partyRegisterHint.textContent = `${source}${asOf ? ` register as at ${asOf}` : ''}. Search by name, abbreviation or registration code.`;
   if (els.partyFilterSearch) {
-    els.partyFilterSearch.title = `${counts} available. Search by name, abbreviation or code.`;
+    els.partyFilterSearch.title = 'Search by party name, abbreviation or registration code.';
   }
 }
 
