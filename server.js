@@ -36,8 +36,8 @@ function shutdown() {
   shuttingDown = true;
   const timer = setTimeout(() => process.exit(1), 8000);
   timer.unref();
-  app.server.close(() => {
-    app.repo.close();
+  app.server.close(async () => {
+    await app.repo.close();
     process.exit(0);
   });
 }

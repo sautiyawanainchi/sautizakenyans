@@ -54,6 +54,9 @@ export function readConfig(env = process.env, rootDir = ROOT_DIR) {
   if (appSecret.length < 32) {
     throw new Error('APP_SECRET must be at least 32 characters. Add a strong random value to .env.');
   }
+  const databaseUrl = String(env.DATABASE_URL || '');
+  const prismaDatabaseUrl = String(env.PRISMA_DATABASE_URL || '');
+  const blobReadWriteToken = String(env.BLOB_READ_WRITE_TOKEN || '');
   const archiveAdminToken = String(env.ARCHIVE_ADMIN_TOKEN || '');
   if (archiveAdminToken && archiveAdminToken.length < 32) {
     throw new Error('ARCHIVE_ADMIN_TOKEN must be at least 32 characters when set.');
@@ -64,6 +67,15 @@ export function readConfig(env = process.env, rootDir = ROOT_DIR) {
   }
   const host = String(env.HOST || '127.0.0.1');
   const onVercel = String(env.VERCEL || '').trim() !== '' && String(env.VERCEL).trim() !== '0';
+  if (onVercel && !databaseUrl) {
+    throw new Error('DATABASE_URL is required on Vercel. Connect the project to Prisma Postgres.');
+  }
+  if (onVercel && !prismaDatabaseUrl) {
+    throw new Error('PRISMA_DATABASE_URL is required on Vercel for direct schema migrations.');
+  }
+  if (onVercel && !blobReadWriteToken) {
+    throw new Error('BLOB_READ_WRITE_TOKEN is required on Vercel for persistent private media storage.');
+  }
   const trustProxy = parseBoolean(env.TRUST_PROXY, onVercel, 'TRUST_PROXY');
   const hsts = parseBoolean(env.ENABLE_HSTS, onVercel, 'ENABLE_HSTS');
 
@@ -75,7 +87,10 @@ export function readConfig(env = process.env, rootDir = ROOT_DIR) {
   const maxRequestMb = parseNumber(env.MAX_REQUEST_MB, defaultRequestMb, 'MAX_REQUEST_MB', 0.1, 1100);
 
   const rawDataDir = String(env.DATA_DIR || (onVercel ? '/tmp/sauti' : './data')).trim();
-  const dataDir = path.isAbsolute(rawDataDir) ? path.normalize(rawDataDir) : path.resolve(rootDir, rawDataDir);
+  let dataDir = path.isAbsolute(rawDataDir) ? path.normalize(rawDataDir) : path.resolve(rootDir, rawDataDir);
+  if (onVercel && dataDir !== '/tmp' && !dataDir.startsWith('/tmp/')) {
+    dataDir = path.join('/tmp', path.basename(dataDir) || 'sauti');
+  }
 
   const uploadLimitPerHour = Math.trunc(
     parseNumber(env.UPLOAD_LIMIT_PER_HOUR, 30, 'UPLOAD_LIMIT_PER_HOUR', 1, 1000)
@@ -86,13 +101,16 @@ export function readConfig(env = process.env, rootDir = ROOT_DIR) {
     host,
     port,
     appSecret,
+    databaseUrl,
+    prismaDatabaseUrl,
+    blobReadWriteToken,
     archiveAdminToken,
     dataDir,
     publicDir: path.join(rootDir, 'public'),
     vercel: onVercel,
     trustProxy,
     hsts,
-    autoSeed: parseBoolean(env.AUTO_SEED, onVercel, 'AUTO_SEED'),
+    autoSeed: parseBoolean(env.AUTO_SEED, false, 'AUTO_SEED'),
     githubUrl: parseGithubUrl(env.GITHUB_REPO_URL),
     uploadLimitPerHour,
     maxVideoBytes: Math.round(maxVideoMb * 1024 * 1024),

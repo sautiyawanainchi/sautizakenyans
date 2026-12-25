@@ -9,11 +9,13 @@ import {
   PARTIES,
   RateLimiter,
   randomId,
+  safeEqualHex,
   sanitizeText,
   validateStatementFields
 } from './security.js';
 import { createRepository } from './db.js';
-import { parseUpload, removeTemporaryFiles, removeStoredFiles, verifyFile } from './uploads.js';
+import { createMediaStorage } from './mediaStorage.js';
+import { parseUpload, removeTemporaryFiles, verifyFile } from './uploads.js';
 
 const STATEMENT_ID = /^st_[a-f0-9]{24}$/;
 const MEDIA_ID = /^md_[a-f0-9]{24}$/;
@@ -138,7 +140,15 @@ function hasArchiveAdminToken(req, expectedToken, appSecret) {
 }
 
 export function createApp(config) {
-  const repo = createRepository({ dataDir: config.dataDir, appSecret: config.appSecret });
+  const repo = createRepository({
+    dataDir: config.dataDir,
+    appSecret: config.appSecret,
+    databaseUrl: config.databaseUrl
+  });
+  const mediaStorage = createMediaStorage({
+    uploadsDir: repo.uploadsDir,
+    blobToken: config.blobReadWriteToken
+  });
   const uploadLimiter = new RateLimiter();
   const listLimiter = new RateLimiter();
   const integrityLimiter = new RateLimiter();
@@ -256,25 +266,28 @@ export function createApp(config) {
   async function handleList(req, res, url) {
     if (!enforceLimit(req, res, listLimiter, 600, 60 * 1000, 'Too many archive requests. Please wait a moment.')) return;
     const query = parseListQuery(url);
-    const result = repo.listStatements(query);
+    const [result, stats, chain] = await Promise.all([
+      repo.listStatements(query),
+      repo.stats(),
+      repo.verifyChain()
+    ]);
     sendJson(res, 200, {
       ...result,
-      stats: repo.stats(),
-      integrity: publicIntegrity(repo.verifyChain())
+      stats,
+      integrity: publicIntegrity(chain)
     });
   }
 
-  function handleGetStatement(req, res, id) {
+  async function handleGetStatement(req, res, id) {
     if (!STATEMENT_ID.test(id)) {
       sendError(res, 404, 'NOT_FOUND', 'That statement is not in the archive.');
       return;
     }
-    const archived = repo.getArchiveStatus(id);
+    const { item, archived } = await repo.getPublicStatement(id);
     if (archived) {
       sendError(res, 410, 'ARCHIVED', archived.reason);
       return;
     }
-    const item = repo.getStatement(id);
     if (!item) {
       sendError(res, 404, 'NOT_FOUND', 'That statement is not in the archive.');
       return;
@@ -357,16 +370,15 @@ export function createApp(config) {
     });
 
     const files = parsed.files;
-    const movedPaths = [];
+    const storedKeys = [];
     let stored = false;
     try {
       const fields = validateStatementFields(parsed.fields);
       const prepared = [];
       for (const file of files) {
         const diskName = `${randomId('file', 16)}.${file.ext}`;
-        const finalPath = path.join(repo.uploadsDir, diskName);
-        await fsp.rename(file.tempPath, finalPath);
-        movedPaths.push(finalPath);
+        await mediaStorage.storeFromPath(file.tempPath, diskName, file.mime, { move: true });
+        storedKeys.push(diskName);
         prepared.push({
           kind: file.kind,
           mime: file.mime,
@@ -376,35 +388,27 @@ export function createApp(config) {
           diskName
         });
       }
-      const item = repo.insertStatement(fields, prepared, { ipHash: hashClientIp(ip) });
+      const item = await repo.insertStatement(fields, prepared, { ipHash: hashClientIp(ip) });
       stored = true;
       sendJson(res, 201, { item }, { Location: `/api/statements/${item.id}` });
     } finally {
-      if (!stored && movedPaths.length) await removeStoredFiles(movedPaths);
+      if (!stored && storedKeys.length) await mediaStorage.remove(storedKeys);
       await removeTemporaryFiles(files);
     }
   }
 
   async function handleIntegrity(req, res) {
     if (!enforceLimit(req, res, integrityLimiter, 60, 60 * 1000, 'Too many integrity checks. Please wait a moment.')) return;
-    const chain = repo.verifyChain();
+    const [chain, allMedia] = await Promise.all([repo.verifyChain(), repo.allMedia()]);
     let filesOk = true;
     let filesChecked = 0;
-    for (const item of repo.allMedia()) {
+    for (const item of allMedia) {
       filesChecked += 1;
-      const intact = await verifyFile(
-        path.join(repo.uploadsDir, item.diskName),
-        item.sha256,
-        item.size
-      );
+      const intact = await mediaStorage.verify(item.diskName, item.sha256, item.size);
       if (!intact) filesOk = false;
       if (item.posterName) {
         filesChecked += 1;
-        const posterIntact = await verifyFile(
-          path.join(repo.uploadsDir, item.posterName),
-          item.posterSha256,
-          item.posterSize
-        );
+        const posterIntact = await mediaStorage.verify(item.posterName, item.posterSha256, item.posterSize);
         if (!posterIntact) filesOk = false;
       }
     }
@@ -417,17 +421,20 @@ export function createApp(config) {
   }
 
   async function isMediaIntact(item) {
+    const filePath = mediaStorage.localPath(item.diskName);
+    if (!filePath) return mediaStorage.verify(item.diskName, item.sha256, item.size);
     let info;
     try {
-      info = await fsp.stat(path.join(repo.uploadsDir, item.diskName));
-    } catch {
-      return false;
+      info = await fsp.stat(filePath);
+    } catch (error) {
+      if (error.code === 'ENOENT') return false;
+      throw error;
     }
     if (!info.isFile()) return false;
     const stamp = `${info.size}:${info.mtimeMs}:${info.ctimeMs}:${info.ino}`;
     const cached = mediaIntegrityCache.get(item.id);
     if (cached && cached.stamp === stamp) return cached.ok;
-    const ok = await verifyFile(path.join(repo.uploadsDir, item.diskName), item.sha256, item.size);
+    const ok = await verifyFile(filePath, item.sha256, item.size);
     if (mediaIntegrityCache.size > 600) mediaIntegrityCache.clear();
     mediaIntegrityCache.set(item.id, { stamp, ok });
     return ok;
@@ -439,21 +446,30 @@ export function createApp(config) {
       sendError(res, 404, 'NOT_FOUND', 'That media item is not in the archive.');
       return;
     }
-    const item = repo.getMedia(id);
+    const { item, archived } = await repo.getPublicMedia(id);
     if (!item) {
       sendError(res, 404, 'NOT_FOUND', 'That media item is not in the archive.');
       return;
     }
-    if (repo.getArchiveStatus(item.statementId)) {
+    if (archived) {
       sendError(res, 410, 'ARCHIVED', ARCHIVE_NOTICE);
       return;
     }
-    if (!(await isMediaIntact(item))) {
+    let remoteBody = null;
+    if (mediaStorage.remote) {
+      remoteBody = await mediaStorage.read(item.diskName, item.size);
+      const actual = remoteBody
+        ? crypto.createHash('sha256').update(remoteBody).digest('hex')
+        : '';
+      if (!remoteBody || remoteBody.length !== item.size || !safeEqualHex(actual, item.sha256)) {
+        sendError(res, 409, 'MEDIA_INTEGRITY_FAILED', 'This stored file failed its integrity check and was not served.');
+        return;
+      }
+    } else if (!(await isMediaIntact(item))) {
       sendError(res, 409, 'MEDIA_INTEGRITY_FAILED', 'This stored file failed its integrity check and was not served.');
       return;
     }
 
-    const filePath = path.join(repo.uploadsDir, item.diskName);
     const size = item.size;
     const etag = `"${item.sha256}"`;
     const rangeHeader = req.headers.range;
@@ -494,6 +510,11 @@ export function createApp(config) {
       res.end();
       return;
     }
+    if (remoteBody) {
+      res.end(remoteBody.subarray(start, end + 1));
+      return;
+    }
+    const filePath = mediaStorage.localPath(item.diskName);
     const stream = fs.createReadStream(filePath, { start, end });
     stream.on('error', () => {
       if (!res.headersSent) sendError(res, 500, 'MEDIA_READ_FAILED', 'The media could not be read.');
@@ -504,17 +525,26 @@ export function createApp(config) {
 
   async function handleMediaPoster(req, res, id) {
     if (!enforceLimit(req, res, mediaLimiter, 1800, 60 * 1000, 'Too many media requests.')) return;
-    const item = repo.getMedia(id);
+    const { item, archived } = await repo.getPublicMedia(id);
     if (!item || item.kind !== 'video' || !item.posterName || !item.posterSha256 || !item.posterSize) {
       sendError(res, 404, 'NOT_FOUND', 'That video has no archive poster.');
       return;
     }
-    if (repo.getArchiveStatus(item.statementId)) {
+    if (archived) {
       sendError(res, 410, 'ARCHIVED', ARCHIVE_NOTICE);
       return;
     }
-    const posterPath = path.join(repo.uploadsDir, item.posterName);
-    if (!(await verifyFile(posterPath, item.posterSha256, item.posterSize))) {
+    let remoteBody = null;
+    if (mediaStorage.remote) {
+      remoteBody = await mediaStorage.read(item.posterName, item.posterSize);
+      const actual = remoteBody
+        ? crypto.createHash('sha256').update(remoteBody).digest('hex')
+        : '';
+      if (!remoteBody || remoteBody.length !== item.posterSize || !safeEqualHex(actual, item.posterSha256)) {
+        sendError(res, 409, 'MEDIA_INTEGRITY_FAILED', 'The archive poster failed its integrity check and was not served.');
+        return;
+      }
+    } else if (!(await verifyFile(mediaStorage.localPath(item.posterName), item.posterSha256, item.posterSize))) {
       sendError(res, 409, 'MEDIA_INTEGRITY_FAILED', 'The archive poster failed its integrity check and was not served.');
       return;
     }
@@ -538,7 +568,11 @@ export function createApp(config) {
       res.end();
       return;
     }
-    const stream = fs.createReadStream(posterPath);
+    if (remoteBody) {
+      res.end(remoteBody);
+      return;
+    }
+    const stream = fs.createReadStream(mediaStorage.localPath(item.posterName));
     stream.on('error', () => {
       if (!res.headersSent) sendError(res, 500, 'MEDIA_READ_FAILED', 'The archive poster could not be read.');
       else res.destroy();
@@ -599,7 +633,7 @@ export function createApp(config) {
         return;
       }
       if (rejectAdminRequestBody(req, res) || !authorizeArchiveAdmin(req, res)) return;
-      const archived = repo.archiveStatement(archiveMatch[1], ARCHIVE_NOTICE);
+      const archived = await repo.archiveStatement(archiveMatch[1], ARCHIVE_NOTICE);
       sendJson(res, 200, {
         archived: true,
         statementId: archived.statementId,
@@ -634,7 +668,7 @@ export function createApp(config) {
     if (pathname.startsWith('/api/statements/')) {
       const id = pathname.slice('/api/statements/'.length);
       if (method === 'GET' || method === 'HEAD') {
-        handleGetStatement(req, res, id);
+        await handleGetStatement(req, res, id);
         return;
       }
       sendError(res, 405, 'METHOD_NOT_ALLOWED', 'Records cannot be changed after publication.', { Allow: 'GET' });
@@ -710,7 +744,7 @@ export function createApp(config) {
     close: async () => {
       clearInterval(sweep);
       await new Promise((resolve) => server.close(() => resolve()));
-      repo.close();
+      await repo.close();
     }
   };
 }

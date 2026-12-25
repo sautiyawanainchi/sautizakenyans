@@ -1,9 +1,9 @@
 import fs from 'node:fs';
-import fsp from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { detectMedia, randomId, validateStatementFields } from './security.js';
 import { SEED_RECORDS } from '../seed/records.js';
+import { createMediaStorage } from './mediaStorage.js';
 
 function mediaMetaFor(filePath) {
   const body = fs.readFileSync(filePath);
@@ -33,7 +33,7 @@ function posterMetaFor(filePath) {
 }
 
 export async function seedArchive(repo, config, { logger = console } = {}) {
-  const existing = repo.count();
+  const existing = await repo.count();
   if (existing > 0) {
     logger.log(`Archive already holds ${existing} records. Seed skipped to protect the append only ledger.`);
     return { inserted: 0, skipped: true, records: existing };
@@ -45,6 +45,10 @@ export async function seedArchive(repo, config, { logger = console } = {}) {
   ];
   const seedMediaDir = seedMediaCandidates.find((candidate) => fs.existsSync(candidate));
   if (!seedMediaDir) throw new Error('Seed media directory is missing.');
+  const storage = createMediaStorage({
+    uploadsDir: repo.uploadsDir,
+    blobToken: config.blobReadWriteToken
+  });
   const prepared = [];
   for (const record of SEED_RECORDS) {
     if (record.saidOn > new Date().toISOString().slice(0, 10)) {
@@ -78,9 +82,7 @@ export async function seedArchive(repo, config, { logger = console } = {}) {
   let inserted = 0;
   for (const entry of prepared) {
     const diskName = `${randomId('file', 16)}.${entry.media.ext}`;
-    const destination = path.join(repo.uploadsDir, diskName);
-    await fsp.copyFile(entry.mediaPath, destination);
-    await fsp.chmod(destination, 0o600);
+    await storage.storeFromPath(entry.mediaPath, diskName, entry.media.mime);
     const mediaPayload = {
       kind: entry.media.kind,
       mime: entry.media.mime,
@@ -91,19 +93,17 @@ export async function seedArchive(repo, config, { logger = console } = {}) {
     };
     if (entry.poster) {
       const posterName = `${randomId('poster', 16)}.jpg`;
-      const posterDestination = path.join(repo.uploadsDir, posterName);
-      await fsp.copyFile(entry.poster.sourcePath, posterDestination);
-      await fsp.chmod(posterDestination, 0o600);
+      await storage.storeFromPath(entry.poster.sourcePath, posterName, 'image/jpeg');
       mediaPayload.posterName = posterName;
       mediaPayload.posterSha256 = entry.poster.sha256;
       mediaPayload.posterSize = entry.poster.size;
     }
-    const item = repo.insertStatement(entry.fields, [mediaPayload]);
+    const item = await repo.insertStatement(entry.fields, [mediaPayload]);
     inserted += 1;
     logger.log(`Sealed ${entry.fields.saidOn} ${entry.fields.speaker} as ${item.id} (${item.seal})`);
   }
 
-  const chain = repo.verifyChain();
+  const chain = await repo.verifyChain();
   logger.log(`Seeded ${inserted} sourced records. Chain intact: ${chain.ok ? 'yes' : 'no'}.`);
   if (!chain.ok) throw new Error('Integrity verification failed after seeding.');
   return { inserted, skipped: false, records: inserted };

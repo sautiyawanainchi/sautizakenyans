@@ -4,7 +4,11 @@ import { seedArchive } from './seedArchive.js';
 
 loadEnvFile();
 const config = readConfig();
-const repo = createRepository({ dataDir: config.dataDir, appSecret: config.appSecret });
+const repo = createRepository({
+  dataDir: config.dataDir,
+  appSecret: config.appSecret,
+  databaseUrl: config.databaseUrl
+});
 
 seedArchive(repo, config)
   .catch((error) => {

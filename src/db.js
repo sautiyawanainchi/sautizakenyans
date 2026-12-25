@@ -1,114 +1,20 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import crypto from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { HttpError, randomId, safeEqualHex, escapeLike } from './security.js';
+import { createPrismaRepository } from './dbPrisma.js';
+import {
+  archiveEventHash,
+  GENESIS_HASH,
+  publicStatement,
+  recordHash,
+  submissionFingerprint
+} from './ledger.js';
 
-const GENESIS_HASH = '0'.repeat(64);
 const HEX_64 = /^[a-f0-9]{64}$/;
 
-function submissionFingerprint(fields, incomingMedia) {
-  const media = incomingMedia
-    .map((item) => ({ kind: item.kind, size: item.size, sha256: item.sha256 }))
-    .sort((left, right) => {
-      if (left.sha256 !== right.sha256) return left.sha256 < right.sha256 ? -1 : 1;
-      return left.kind.localeCompare(right.kind) || left.size - right.size;
-    });
-  return crypto
-    .createHash('sha256')
-    .update(JSON.stringify({
-      version: 1,
-      summary: fields.summary,
-      speaker: fields.speaker,
-      party: fields.party,
-      partyName: fields.partyName,
-      location: fields.location,
-      saidOn: fields.saidOn,
-      sourceUrl: fields.sourceUrl || '',
-      media
-    }))
-    .digest('hex');
-}
 
-function recordHash(prevHash, row, media, secret) {
-  const body = JSON.stringify({
-    version: 1,
-    id: row.id,
-    summary: row.summary,
-    speaker: row.speaker,
-    party: row.party,
-    partyName: row.partyName,
-    location: row.location,
-    saidOn: row.saidOn,
-    sourceUrl: row.sourceUrl || '',
-    mediaKind: row.mediaKind,
-    mediaCount: row.mediaCount,
-    createdAt: row.createdAt,
-    media: media.map((item) => ({
-      id: item.id,
-      kind: item.kind,
-      mime: item.mime,
-      ext: item.ext,
-      size: item.size,
-      sha256: item.sha256,
-      diskName: item.diskName,
-      posterName: item.posterName || null,
-      posterSha256: item.posterSha256 || null,
-      posterSize: item.posterSize || null,
-      sortOrder: item.sortOrder
-    }))
-  });
-  return crypto
-    .createHmac('sha256', secret)
-    .update(`sauti.record.v1\n${prevHash}\n${body}`)
-    .digest('hex');
-}
-
-function archiveEventHash(prevHash, row, secret) {
-  const body = JSON.stringify({
-    version: 1,
-    seq: row.seq,
-    statementId: row.statementId,
-    statementHash: row.statementHash,
-    reason: row.reason,
-    archivedAt: row.archivedAt
-  });
-  return crypto
-    .createHmac('sha256', secret)
-    .update(`sauti.archive.v1\n${prevHash}\n${body}`)
-    .digest('hex');
-}
-
-function publicMedia(item) {
-  return {
-    id: item.id,
-    kind: item.kind,
-    mime: item.mime,
-    size: item.size,
-    url: `/api/media/${item.id}`,
-    posterUrl: item.posterName ? `/api/media/${item.id}/poster` : null
-  };
-}
-
-function publicStatement(row, media) {
-  return {
-    id: row.id,
-    summary: row.summary,
-    speaker: row.speaker,
-    party: row.party,
-    partyName: row.partyName,
-    location: row.location,
-    saidOn: row.saidOn,
-    sourceUrl: row.sourceUrl || null,
-    mediaKind: row.mediaKind,
-    mediaCount: row.mediaCount,
-    createdAt: row.createdAt,
-    seal: row.recordHash.slice(0, 12),
-    media: media.map(publicMedia)
-  };
-}
-
-export function createRepository({ dataDir, appSecret }) {
+export function createSqliteRepository({ dataDir, appSecret }) {
   if (!appSecret) throw new Error('A signing secret is required.');
   fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
   const uploadsDir = path.join(dataDir, 'uploads');
@@ -250,7 +156,8 @@ export function createRepository({ dataDir, appSecret }) {
 
   const guards = {
     find: db.prepare('SELECT statementId, createdAt FROM submission_guards WHERE ipHash = ? AND fingerprint = ?'),
-    insert: db.prepare('INSERT INTO submission_guards (ipHash, fingerprint, statementId, createdAt) VALUES (?, ?, ?, ?)')
+    insert: db.prepare('INSERT INTO submission_guards (ipHash, fingerprint, statementId, createdAt) VALUES (?, ?, ?, ?)'),
+    all: db.prepare('SELECT * FROM submission_guards ORDER BY id ASC')
   };
 
   const archiveEvents = {
@@ -410,6 +317,21 @@ export function createRepository({ dataDir, appSecret }) {
     };
   }
 
+  function getPublicStatement(id) {
+    const archived = getArchiveStatus(id);
+    return archived
+      ? { item: null, archived }
+      : { item: getStatement(id), archived: null };
+  }
+
+  function getPublicMedia(id) {
+    const item = getMedia(id);
+    return {
+      item,
+      archived: item ? getArchiveStatus(item.statementId) : null
+    };
+  }
+
   function archiveStatement(id, reason) {
     const statement = statements.byId.get(id);
     if (!statement) {
@@ -450,6 +372,15 @@ export function createRepository({ dataDir, appSecret }) {
 
   function allMedia() {
     return media.all.all();
+  }
+
+  function exportForMigration() {
+    return {
+      statements: statements.allOrdered.all(),
+      media: media.all.all(),
+      submissionGuards: guards.all.all(),
+      archiveEvents: archiveEvents.all.all()
+    };
   }
 
   function verifyChain() {
@@ -544,13 +475,22 @@ export function createRepository({ dataDir, appSecret }) {
     insertStatement,
     listStatements,
     getStatement,
+    getPublicStatement,
     getArchiveStatus,
     archiveStatement,
     getMedia,
+    getPublicMedia,
     allMedia,
+    exportForMigration,
     verifyChain,
     stats,
     count: () => Number(statements.count.get().total),
     close: () => db.close()
   };
+}
+
+export function createRepository(options) {
+  return options.databaseUrl
+    ? createPrismaRepository(options)
+    : createSqliteRepository(options);
 }
