@@ -11,6 +11,14 @@ import { ROOT_DIR, readConfig } from '../src/config.js';
 import { GENESIS_HASH, recordHash, resealStatements } from '../src/ledger.js';
 import { retryBlobRequest } from '../src/mediaStorage.js';
 import {
+  PARTY_REGISTER,
+  PARTIES,
+  affiliationKey,
+  affiliationLabels,
+  getParty,
+  knownAffiliationLabels
+} from '../src/parties.js';
+import {
   HttpError,
   detectMedia,
   sanitizeOptionalUrl,
@@ -329,6 +337,56 @@ test('the upload desk remains public and same-origin checked', async (t) => {
   assert.equal(config.archiveModerationEnabled, false);
 });
 
+test('official party register includes registered, provisional and legacy affiliations', () => {
+  assert.equal(PARTY_REGISTER.registeredCount, 110);
+  assert.equal(PARTY_REGISTER.provisionalCount, 34);
+  assert.equal(PARTY_REGISTER.asOf, '2026-11-30');
+  assert.match(PARTY_REGISTER.sourceUrl, /^https:\/\/orpp\.or\.ke\//);
+  assert.equal(PARTIES.length, 147);
+  assert.equal(new Set(PARTIES.map((party) => party.slug)).size, PARTIES.length);
+  assert.equal(PARTIES.filter((party) => party.status === 'registered').length, 110);
+  assert.equal(PARTIES.filter((party) => party.status === 'provisional').length, 34);
+  for (const slug of ['uda', 'odm', 'wiper', 'jubilee', 'fordkenya', 'dcp', 'independent', 'other', 'linda-mwananchi']) {
+    assert.ok(getParty(slug), `missing legacy affiliation ${slug}`);
+  }
+  assert.equal(getParty('plp').status, 'registered');
+  assert.equal(getParty('gldm').status, 'provisional');
+  assert.equal(getParty('linda-mwananchi').status, 'movement');
+  assert.equal(getParty('udm').legacyNames.includes('UDM'), true);
+  assert.ok(affiliationLabels('udm').includes('United Democratic Movement'));
+  assert.ok(knownAffiliationLabels().includes('Linda Mwananchi Movement (LMM)'));
+  assert.equal(affiliationKey('other', 'Linda Mwananchi Movement'), 'linda-mwananchi');
+  assert.equal(affiliationKey('other', 'Linda Mwananchi Movement (LMM)'), 'linda-mwananchi');
+  assert.equal(affiliationKey('other', 'UDM'), 'udm');
+  assert.equal(affiliationKey('other', 'Wiper Democratic Movement'), 'wiper');
+  assert.equal(affiliationKey('other', 'County Youth Office'), 'other:county youth office');
+
+  const registered = validateStatementFields(defaultFields({
+    summary: 'A statement from a newly registered political party.',
+    party: 'PLP'
+  }));
+  assert.equal(registered.party, 'plp');
+  assert.equal(registered.partyName, "People's Liberation Party");
+
+  const provisional = validateStatementFields(defaultFields({
+    summary: 'A statement from a provisionally registered political party.',
+    party: 'gldm'
+  }));
+  assert.equal(provisional.party, 'gldm');
+  assert.equal(provisional.partyName, 'Good Life Democratic Movement');
+
+  const movement = validateStatementFields(defaultFields({
+    summary: 'A statement from the Linda Mwananchi Movement.',
+    party: 'linda-mwananchi'
+  }));
+  assert.equal(movement.party, 'linda-mwananchi');
+  assert.equal(movement.partyName, 'Linda Mwananchi Movement');
+  assert.throws(
+    () => validateStatementFields(defaultFields({ party: 'not-a-registered-party' })),
+    (error) => error instanceof HttpError && error.code === 'INVALID_PARTY'
+  );
+});
+
 test('public site config exposes repository links and upload limits when set', async (t) => {
   const { base } = await makeServer(t, {
     githubUrl: 'https://github.com/example/sauti',
@@ -339,7 +397,7 @@ test('public site config exposes repository links and upload limits when set', a
   });
   const response = await fetch(`${base}/api/config`);
   assert.equal(response.status, 200);
-  const config = await response.json();
+  const { parties, ...config } = await response.json();
   assert.deepEqual(config, {
     githubUrl: 'https://github.com/example/sauti',
     issuesUrl: 'https://github.com/example/sauti/issues',
@@ -347,10 +405,107 @@ test('public site config exposes repository links and upload limits when set', a
     maxVideoBytes: 12345,
     maxImageBytes: 5000,
     maxRequestBytes: 20000,
-    archiveModerationEnabled: true
+    archiveModerationEnabled: true,
+    partyRegister: PARTY_REGISTER
+  });
+  assert.equal(parties.length, 147);
+  assert.equal(parties.filter((party) => party.status === 'registered').length, 110);
+  assert.equal(parties.filter((party) => party.status === 'provisional').length, 34);
+  assert.deepEqual(parties.find((party) => party.slug === 'wiper'), {
+    slug: 'wiper',
+    name: 'Wiper Patriotic Front',
+    short: 'WPF',
+    code: '012',
+    status: 'registered',
+    registeredOn: '2025-06-30',
+    aliases: ['Wiper', 'Wiper Democratic Movement', 'WDM'],
+    legacyNames: ['Wiper Democratic Movement']
+  });
+  assert.deepEqual(parties.find((party) => party.slug === 'gldm'), {
+    slug: 'gldm',
+    name: 'Good Life Democratic Movement',
+    short: 'GLDM',
+    code: '0178',
+    status: 'provisional',
+    registeredOn: '2026-11-26'
   });
   const rejected = await fetch(`${base}/api/config`, { method: 'POST' });
   assert.equal(rejected.status, 405);
+});
+
+test('latest added entries lead the archive ahead of older statements said later', async (t) => {
+  const { base } = await makeServer(t);
+  const first = await (await submit(base, defaultFields({
+    summary: 'First added statement is dated late December 2026.',
+    saidOn: '2026-12-20'
+  }))).json();
+  const second = await (await submit(base, defaultFields({
+    summary: 'Second added statement is dated June 2024.',
+    saidOn: '2024-06-26'
+  }))).json();
+  const third = await (await submit(base, defaultFields({
+    summary: 'Third added statement is dated July 2025.',
+    saidOn: '2025-07-09'
+  }))).json();
+
+  const newest = await (await fetch(`${base}/api/statements`)).json();
+  assert.equal(newest.total, 3);
+  assert.deepEqual(newest.items.map((item) => item.id), [third.item.id, second.item.id, first.item.id]);
+  assert.equal(newest.items[0].saidOn, '2025-07-09');
+
+  const oldest = await (await fetch(`${base}/api/statements?sort=oldest`)).json();
+  assert.deepEqual(oldest.items.map((item) => item.id), [first.item.id, second.item.id, third.item.id]);
+
+  const paged = await (await fetch(`${base}/api/statements?limit=1&offset=1`)).json();
+  assert.deepEqual(paged.items.map((item) => item.id), [second.item.id]);
+});
+
+test('legacy affiliation names map to canonical filters and stats', async (t) => {
+  const { base } = await makeServer(t);
+  const legacyLinda = await (await submit(base, defaultFields({
+    summary: 'Legacy Linda Mwananchi Movement record stays searchable.',
+    party: 'other',
+    partyOther: 'Linda Mwananchi Movement'
+  }))).json();
+  const legacyLmm = await (await submit(base, defaultFields({
+    summary: 'Legacy bracketed LMM record maps to Linda Mwananchi.',
+    party: 'other',
+    partyOther: 'Linda Mwananchi Movement (LMM)'
+  }))).json();
+  const canonicalLinda = await (await submit(base, defaultFields({
+    summary: 'Canonical Linda Mwananchi record is selectable from the register.',
+    party: 'linda-mwananchi'
+  }))).json();
+  const legacyUdm = await (await submit(base, defaultFields({
+    summary: 'Legacy UDM record maps to United Democratic Movement.',
+    party: 'other',
+    partyOther: 'UDM'
+  }))).json();
+  const canonicalUdm = await (await submit(base, defaultFields({
+    summary: 'Canonical UDM record is selectable from the register.',
+    party: 'udm'
+  }))).json();
+  const unlistedOther = await (await submit(base, defaultFields({
+    summary: 'Unlisted office affiliation remains under Other affiliation.',
+    party: 'other',
+    partyOther: 'County Youth Office'
+  }))).json();
+
+  const linda = await (await fetch(`${base}/api/statements?party=linda-mwananchi`)).json();
+  assert.deepEqual(
+    linda.items.map((item) => item.id),
+    [canonicalLinda.item.id, legacyLmm.item.id, legacyLinda.item.id]
+  );
+  assert.equal(linda.total, 3);
+  assert.equal(linda.stats.parties, 3);
+  assert.equal(linda.stats.statements, 6);
+
+  const udm = await (await fetch(`${base}/api/statements?party=udm`)).json();
+  assert.deepEqual(udm.items.map((item) => item.id), [canonicalUdm.item.id, legacyUdm.item.id]);
+
+  const other = await (await fetch(`${base}/api/statements?party=other`)).json();
+  assert.deepEqual(other.items.map((item) => item.id), [unlistedOther.item.id]);
+  assert.equal(other.total, 1);
 });
 
 test('valid public uploads are sanitised, stored under random private names and served safely', async (t) => {

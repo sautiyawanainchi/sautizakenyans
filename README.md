@@ -89,8 +89,12 @@ If the original `APP_SECRET` cannot be recovered, do not use the standard import
 The public page lets anyone browse, search and filter the ledger without signing in.
 
 * Search matches summaries, speakers, affiliations and locations.
-* Filters narrow by media type, political affiliation and sort order.
+* Political affiliation selectors are searchable comboboxes. Type a party name, abbreviation, registration code or known alias to narrow the list. Filters narrow by media type, affiliation and sort order.
+* The affiliation register follows the Office of the Registrar of Political Parties (ORPP) register as at 30 November 2026, checked on 25 December 2026: 110 fully registered parties and 34 provisionally registered parties. The archive also includes the Linda Mwananchi Movement, Independent and Other affiliation for a total of 147 selectable affiliations. Provisionally registered parties are labelled in the selector.
+* Legacy records keep their original stored affiliation values. Known names such as `Linda Mwananchi Movement`, `Linda Mwananchi Movement (LMM)`, `UDM` and `Wiper Democratic Movement` map to their canonical affiliation for filtering and archive statistics while remaining readable in the ledger.
+* Records are ordered by the time they were added to the archive. **Newest added first** is the default, and the featured card shows the latest added record rather than the record with the latest date said. Switch to **Oldest added first** to reverse the order.
 * Selecting a public card opens the full record with its media, source link and current seal status.
+* Every record has a **Share record** action. It uses the Web Share API where available and otherwise copies a direct link of the form `?statement=<record-id>` to the clipboard. Opening that link loads the record directly, and closing the record clears the query parameter.
 * **Verify the whole archive** recomputes the hash chain and checks every stored media file and video poster against its stored SHA256 fingerprint.
 
 ### Adding a statement
@@ -143,7 +147,7 @@ Sauti ya Wananchi is built so that public access is open but the record cannot b
 * Length limits are enforced on both the browser and the server.
 * All dynamic content is rendered with DOM text nodes, never raw HTML.
 * Source links accept only plain `http` and `https` addresses, reject embedded login details and script characters, and are opened with `noopener noreferrer nofollow`.
-* Party affiliations come from a server side allowlist. Free text affiliation names are sanitised like every other text field.
+* Party affiliations must be one of the affiliations in the official register served by `/api/config`. The register is maintained in `src/parties.js`. Free text affiliation names are accepted only for `other` and are sanitised like every other text field.
 
 ### Upload defence
 
@@ -173,8 +177,8 @@ Set `GITHUB_REPO_URL` in `.env` or the deployment environment to your repository
 
 ## API overview
 
-* `GET /api/config` returns public site configuration: repository links and active upload limits.
-* `GET /api/statements` lists records. Query parameters: `q`, `party`, `type`, `sort`, `limit`, `offset`.
+* `GET /api/config` returns public site configuration: repository links, active upload limits, the affiliation register metadata (`partyRegister`) and all searchable affiliations (`parties`), including status and registration date where available.
+* `GET /api/statements` lists records. Query parameters: `q`, `party`, `type`, `sort`, `limit`, `offset`. `sort=newest` (default) orders by archive addition time, and `sort=oldest` reverses it. `party` accepts any affiliation slug from the register; legacy affiliation names stored under `other` are matched to their canonical affiliation. `stats.parties` counts distinct canonical affiliations.
 * `GET /api/statements/:id` returns one public record with its current seal check.
 * `POST /api/statements` publishes a multipart record. No session is needed; send `attest=yes`. Duplicate content from the same network returns 409.
 * `GET /api/media/:id` serves verified media with Range support.
@@ -212,7 +216,8 @@ Back up the local `data/` directory, `.env`, and `APP_SECRET` together. PostgreS
 
 * `server.js` starts the local Node server.
 * `src/config.js` loads `.env` and validates configuration.
-* `src/security.js` holds sanitisation, validation, media signature detection, party definitions and rate limiting.
+* `src/parties.js` holds the official affiliation register, status metadata and canonical legacy-name mapping.
+* `src/security.js` holds sanitisation, validation, media signature detection and rate limiting, and validates affiliations against the register.
 * `src/db.js` selects the local SQLite or Prisma Postgres repository.
 * `src/dbPrisma.js` implements the PostgreSQL ledger and transactional queries.
 * `src/ledger.js` owns the shared HMAC/hash-chain serialization.

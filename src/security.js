@@ -1,4 +1,7 @@
 import crypto from 'node:crypto';
+import { PARTIES, getParty } from './parties.js';
+
+export { PARTIES };
 
 export class HttpError extends Error {
   constructor(status, code, message, field) {
@@ -10,18 +13,6 @@ export class HttpError extends Error {
   }
 }
 
-export const PARTIES = [
-  { slug: 'uda', name: 'United Democratic Alliance', short: 'UDA', color: '#C79A18' },
-  { slug: 'odm', name: 'Orange Democratic Movement', short: 'ODM', color: '#E46C0A' },
-  { slug: 'wiper', name: 'Wiper Patriotic Front', short: 'WPF', color: '#16805C' },
-  { slug: 'jubilee', name: 'Jubilee Party', short: 'Jubilee', color: '#B3261E' },
-  { slug: 'fordkenya', name: 'Ford Kenya', short: 'Ford Kenya', color: '#1B6E8C' },
-  { slug: 'dcp', name: 'Democracy for the Citizens Party', short: 'DCP', color: '#563D8C' },
-  { slug: 'independent', name: 'Independent', short: 'Independent', color: '#5D625C' },
-  { slug: 'other', name: 'Other affiliation', short: 'Other', color: '#5D625C' }
-];
-
-const PARTY_BY_SLUG = new Map(PARTIES.map((party) => [party.slug, party]));
 export const MIN_SAID_ON = '2024-06-01';
 export const ALLOWED_IMAGE_MIME = new Set(['image/jpeg', 'image/png', 'image/webp']);
 export const ALLOWED_VIDEO_MIME = new Set(['video/mp4', 'video/webm']);
@@ -155,7 +146,7 @@ export function validateStatementFields(rawFields, now = new Date()) {
   });
 
   const partySlug = typeof rawFields['party'] === 'string' ? rawFields['party'].trim().toLowerCase() : '';
-  const party = PARTY_BY_SLUG.get(partySlug);
+  const party = getParty(partySlug);
   if (!party) {
     throw new HttpError(422, 'INVALID_PARTY', 'Choose a valid political affiliation.', 'party');
   }
@@ -278,5 +269,5 @@ export function escapeLike(value) {
 }
 
 export function normalizeParty(slug) {
-  return PARTY_BY_SLUG.get(slug) || null;
+  return getParty(slug);
 }

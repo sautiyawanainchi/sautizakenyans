@@ -13,6 +13,7 @@ import {
   sanitizeText,
   validateStatementFields
 } from './security.js';
+import { PARTY_REGISTER, publicParty } from './parties.js';
 import { createRepository } from './db.js';
 import { createMediaStorage } from './mediaStorage.js';
 import { parseUpload, removeTemporaryFiles, verifyFile } from './uploads.js';
@@ -304,7 +305,9 @@ export function createApp(config) {
       maxVideoBytes: Math.min(config.maxVideoBytes, config.maxRequestBytes),
       maxImageBytes: Math.min(config.maxImageBytes, config.maxRequestBytes),
       maxRequestBytes: config.maxRequestBytes,
-      archiveModerationEnabled: Boolean(config.archiveAdminToken)
+      archiveModerationEnabled: Boolean(config.archiveAdminToken),
+      partyRegister: PARTY_REGISTER,
+      parties: PARTIES.map(publicParty)
     });
   }
 

@@ -146,26 +146,23 @@
               <button class="chip" id="typeImage" type="button" aria-pressed="false"><span dataIcon="image" aria-hidden="true"></span>Images</button>
             </div>
             <div class="selectGroup">
-              <label class="selectWrap">
-                <span class="srOnly">Filter by political affiliation</span>
-                <select id="partyFilter">
-                  <option value="">All affiliations</option>
-                  <option value="uda">United Democratic Alliance</option>
-                  <option value="odm">Orange Democratic Movement</option>
-                  <option value="wiper">Wiper Patriotic Front</option>
-                  <option value="jubilee">Jubilee Party</option>
-                  <option value="fordkenya">Ford Kenya</option>
-                  <option value="dcp">Democracy for the Citizens Party</option>
-                  <option value="independent">Independent</option>
-                  <option value="other">Other affiliation</option>
-                </select>
+              <div class="affiliationCombo" id="partyFilterCombo">
+                <input id="partyFilterSearch" class="affiliationInput" type="text" role="combobox"
+                  aria-label="Filter by political affiliation" aria-autocomplete="list" aria-haspopup="listbox"
+                  aria-expanded="false" aria-controls="partyFilterListbox" placeholder="All affiliations"
+                  autocomplete="off" spellcheck="false" maxlength="100">
+                <input id="partyFilter" type="hidden" value="">
+                <button class="comboClear" id="partyFilterClear" type="button" aria-label="Clear affiliation filter" hidden>
+                  <span dataIcon="close" aria-hidden="true"></span>
+                </button>
                 <span class="selectIcon" dataIcon="chevron" aria-hidden="true"></span>
-              </label>
+                <div class="affiliationList" id="partyFilterListbox" role="listbox" aria-label="Political affiliations" hidden></div>
+              </div>
               <label class="selectWrap">
                 <span class="srOnly">Sort statements</span>
                 <select id="sortFilter">
-                  <option value="newest">Newest first</option>
-                  <option value="oldest">Oldest first</option>
+                  <option value="newest">Newest added first</option>
+                  <option value="oldest">Oldest added first</option>
                 </select>
                 <span class="selectIcon" dataIcon="chevron" aria-hidden="true"></span>
               </label>
@@ -396,21 +393,21 @@
                 <input id="speaker" name="speaker" type="text" maxlength="80" placeholder="e.g. William Ruto" autocomplete="off" required>
               </div>
               <div class="fieldGroup">
-                <label class="fieldLabel" for="party">Political affiliation <span class="requiredMark">Required</span></label>
-                <div class="selectWrap fieldSelect">
-                  <select id="party" name="party" required>
-                    <option value="">Choose affiliation</option>
-                    <option value="uda">United Democratic Alliance (UDA)</option>
-                    <option value="odm">Orange Democratic Movement (ODM)</option>
-                    <option value="wiper">Wiper Patriotic Front (WPF)</option>
-                    <option value="jubilee">Jubilee Party</option>
-                    <option value="fordkenya">Ford Kenya</option>
-                    <option value="dcp">Democracy for the Citizens Party (DCP)</option>
-                    <option value="independent">Independent</option>
-                    <option value="other">Other affiliation</option>
-                  </select>
+                <label class="fieldLabel" for="partySearch">Political affiliation <span class="requiredMark">Required</span></label>
+                <div class="affiliationCombo fieldCombo" id="partyCombo">
+                  <input id="partySearch" class="affiliationInput" type="text" role="combobox"
+                    aria-autocomplete="list" aria-haspopup="listbox" aria-expanded="false"
+                    aria-controls="partyListbox" aria-required="true" aria-describedby="partyRegisterHint"
+                    placeholder="Search party name, abbreviation or code" autocomplete="off"
+                    spellcheck="false" maxlength="100">
+                  <input id="party" name="party" type="hidden" value="">
+                  <button class="comboClear" id="partyClear" type="button" aria-label="Clear affiliation" hidden>
+                    <span dataIcon="close" aria-hidden="true"></span>
+                  </button>
                   <span class="selectIcon" dataIcon="chevron" aria-hidden="true"></span>
+                  <div class="affiliationList" id="partyListbox" role="listbox" aria-label="Political affiliations" hidden></div>
                 </div>
+                <p class="fieldHint" id="partyRegisterHint">Loading the official political party register...</p>
               </div>
             </div>
 

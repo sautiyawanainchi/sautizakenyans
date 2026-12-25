@@ -35,7 +35,15 @@ const PARTY_CLASSES = {
   other: 'partyOther'
 };
 
-const PARTY_SLUGS = new Set(Object.keys(PARTY_CLASSES));
+const AFFILIATION_STATUS_LABELS = {
+  registered: 'Fully registered',
+  provisional: 'Provisionally registered',
+  movement: 'Movement',
+  independent: 'Independent',
+  other: 'Other'
+};
+
+const STATEMENT_ID_PATTERN = /^st_[a-f0-9]{24}$/;
 const ALLOWED_FILE_TYPES = new Set(['video/mp4', 'video/webm', 'image/jpeg', 'image/png', 'image/webp']);
 const DEFAULT_MAX_VIDEO_BYTES = 80 * 1024 * 1024;
 const DEFAULT_MAX_IMAGE_BYTES = 8 * 1024 * 1024;
@@ -49,6 +57,8 @@ const state = {
   stats: null,
   integrity: null,
   filters: { q: '', party: '', type: '', sort: 'newest' },
+  parties: [],
+  partySlugs: new Set(),
   loading: false,
   loadingMore: false,
   abortController: null,
@@ -62,6 +72,8 @@ const state = {
 
 const detailState = { item: null, mediaIndex: 0, seq: 0, requestedId: null };
 let els = {};
+let filterCombo = null;
+let uploadCombo = null;
 let requestSeq = 0;
 let searchTimer = null;
 let toastTimer = null;
@@ -356,7 +368,7 @@ function syncFilterControls() {
     entry.node.classList.toggle('isActive', active);
     entry.node.setAttribute('aria-pressed', active ? 'true' : 'false');
   }
-  els.partyFilter.value = state.filters.party;
+  if (filterCombo) filterCombo.setValue(state.filters.party);
   els.sortFilter.value = state.filters.sort;
   els.searchClear.hidden = els.searchInput.value.length === 0;
   els.clearFilters.hidden = !hasActiveFilters();
@@ -687,14 +699,94 @@ function renderDetail(item) {
     h('h2', { class: 'detailSpeaker', id: 'detailHeading', text: item.speaker }),
     h('p', { class: 'detailKicker', text: 'What was said' }),
     h('p', { class: 'detailQuote', text: item.summary }),
-    h('p', { class: 'detailRecorded', text: `Added to the archive on ${formatAdded(item.createdAt)}.` })
+    h('div', { class: 'detailActions' },
+      h('p', { class: 'detailRecorded', text: `Added to the archive on ${formatAdded(item.createdAt)}.` }),
+      h('button', {
+        class: 'shareButton',
+        type: 'button',
+        on: { click: () => shareRecord(item) }
+      }, iconBox('link'), 'Share record')
+    )
   );
 
   content.push(h('div', { class: 'detailBody' }, main, side));
   els.detailContent.replaceChildren(...content);
 }
 
-async function openDetail(id) {
+function buildStatementUrl(id) {
+  const url = new URL(window.location.href);
+  url.search = '';
+  url.hash = '';
+  url.searchParams.set('statement', id);
+  return url.href;
+}
+
+function updateStatementUrl(id, mode = 'push') {
+  const url = new URL(window.location.href);
+  if (id) url.searchParams.set('statement', id);
+  else url.searchParams.delete('statement');
+  const next = `${url.pathname}${url.search}${url.hash}`;
+  const current = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+  if (next === current) return;
+  const method = mode === 'replace' ? 'replaceState' : 'pushState';
+  window.history[method]({ statement: id || null }, '', next);
+}
+
+async function copyText(text) {
+  if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+    try {
+      await navigator.clipboard.writeText(text);
+      return;
+    } catch {
+      /* Fall back to a temporary selection. */
+    }
+  }
+  const helper = document.createElement('textarea');
+  helper.className = 'clipboardHelper';
+  helper.value = text;
+  helper.setAttribute('readonly', '');
+  document.body.append(helper);
+  helper.focus();
+  helper.select();
+  helper.setSelectionRange(0, text.length);
+  let copied = false;
+  try {
+    copied = Boolean(document.execCommand && document.execCommand('copy'));
+  } finally {
+    helper.remove();
+  }
+  if (!copied) throw new Error('The link could not be copied.');
+}
+
+async function shareRecord(item) {
+  if (!item || !STATEMENT_ID_PATTERN.test(item.id)) return;
+  const url = buildStatementUrl(item.id);
+  if (typeof navigator.share === 'function') {
+    try {
+      await navigator.share({
+        title: `Sauti ya Wananchi: ${item.speaker}`,
+        text: `Read this sealed archive record for ${item.speaker}.`,
+        url
+      });
+      return;
+    } catch (error) {
+      if (error && error.name === 'AbortError') return;
+    }
+  }
+  try {
+    await copyText(url);
+    showToast('Record link copied to clipboard.');
+  } catch {
+    showToast('The link could not be copied. Copy it from the address bar.', true);
+  }
+}
+
+async function openDetail(id, { historyMode = 'push' } = {}) {
+  if (!STATEMENT_ID_PATTERN.test(id)) {
+    if (historyMode !== 'none') showToast('That archive link is not valid.', true);
+    return;
+  }
+  if (historyMode === 'push' || historyMode === 'replace') updateStatementUrl(id, historyMode);
   detailState.requestedId = id;
   detailState.item = null;
   detailState.mediaIndex = 0;
@@ -778,6 +870,284 @@ function showToast(message, isError = false) {
   }, 3800);
 }
 
+/* Searchable affiliation comboboxes */
+function affiliationDisplayName(party) {
+  if (!party) return '';
+  if (party.status === 'other' || !party.short) return party.name;
+  if (String(party.short).toLowerCase() === String(party.name).toLowerCase()) return party.name;
+  return `${party.name} (${party.short})`;
+}
+
+function affiliationStatusLabel(status) {
+  return AFFILIATION_STATUS_LABELS[status] || String(status || '');
+}
+
+function normalizeAffiliationQuery(value) {
+  return String(value || '')
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function preparePartyItem(party) {
+  const statusLabel = affiliationStatusLabel(party.status);
+  const searchText = normalizeAffiliationQuery([
+    party.name,
+    party.short,
+    party.code ? `code ${party.code}` : '',
+    party.code,
+    statusLabel,
+    party.status,
+    ...(party.aliases || []),
+    ...(party.legacyNames || [])
+  ].filter(Boolean).join(' '));
+  return { ...party, statusLabel, searchText };
+}
+
+function setupAffiliationCombobox({ root, input, hidden, listbox, clearButton, allowEmpty, emptyLabel, onSelect }) {
+  let items = [];
+  let selectedSlug = hidden.value || '';
+  let visible = [];
+  let activeIndex = -1;
+  let isOpen = false;
+  let query = '';
+  const emptyOption = allowEmpty ? {
+    slug: '',
+    name: emptyLabel || 'All affiliations',
+    short: '',
+    code: null,
+    status: 'all',
+    statusLabel: '',
+    searchText: normalizeAffiliationQuery(emptyLabel || 'All affiliations')
+  } : null;
+
+  function selectedItem() {
+    return items.find((item) => item.slug === selectedSlug) || null;
+  }
+
+  function updateClearButton() {
+    if (clearButton) clearButton.hidden = input.value.length === 0;
+  }
+
+  function syncInput() {
+    const item = selectedItem();
+    input.value = item ? affiliationDisplayName(item) : '';
+    updateClearButton();
+  }
+
+  function close() {
+    isOpen = false;
+    activeIndex = -1;
+    listbox.hidden = true;
+    root.classList.remove('isOpen');
+    input.setAttribute('aria-expanded', 'false');
+    input.removeAttribute('aria-activedescendant');
+  }
+
+  function revert() {
+    syncInput();
+  }
+
+  function renderList() {
+    const fragment = document.createDocumentFragment();
+    if (visible.length === 0) {
+      fragment.append(h('div', { class: 'affiliationEmpty', role: 'presentation' }, 'No affiliations match that search.'));
+    } else {
+      visible.forEach((item, index) => {
+        const metaParts = [];
+        if (item.short && item.short !== item.name) metaParts.push(item.short);
+        if (item.code) metaParts.push(`Code ${item.code}`);
+        const statusClass = String(item.status || '').replace(/[^a-z0-9]/gi, '');
+        const option = h('div', {
+          class: 'affiliationOption',
+          id: `${listbox.id}-opt-${index}`,
+          role: 'option',
+          'aria-selected': item.slug === selectedSlug ? 'true' : 'false',
+          'data-slug': item.slug,
+          'data-index': String(index)
+        },
+          h('span', { class: 'affiliationMain' },
+            h('span', { class: 'affiliationName', text: item.name }),
+            metaParts.length ? h('span', { class: 'affiliationMeta', text: metaParts.join(' · ') }) : null
+          ),
+          item.status !== 'all' && item.statusLabel
+            ? h('span', { class: `affiliationStatus status-${statusClass}` }, item.statusLabel)
+            : null
+        );
+        fragment.append(option);
+      });
+    }
+    listbox.replaceChildren(fragment);
+  }
+
+  function updateActive({ scroll = true } = {}) {
+    const options = listbox.querySelectorAll('[role="option"]');
+    options.forEach((option) => option.classList.toggle('isActive', Number(option.dataset.index) === activeIndex));
+    if (isOpen && activeIndex >= 0 && options[activeIndex]) {
+      const current = options[activeIndex];
+      input.setAttribute('aria-activedescendant', current.id);
+      if (scroll && typeof current.scrollIntoView === 'function') {
+        current.scrollIntoView({ block: 'nearest' });
+      }
+    } else {
+      input.removeAttribute('aria-activedescendant');
+    }
+  }
+
+  function open(searchText = '') {
+    query = normalizeAffiliationQuery(searchText);
+    if (!items.length) {
+      visible = [];
+      close();
+      return;
+    }
+    const matches = query
+      ? items.filter((item) => query.split(' ').every((token) => item.searchText.includes(token)))
+      : items;
+    visible = allowEmpty && !query && emptyOption ? [emptyOption, ...matches] : matches;
+    renderList();
+    isOpen = true;
+    listbox.hidden = false;
+    root.classList.add('isOpen');
+    input.setAttribute('aria-expanded', 'true');
+    const selectedIndex = visible.findIndex((item) => item.slug === selectedSlug);
+    activeIndex = selectedIndex >= 0 ? selectedIndex : (visible.length ? 0 : -1);
+    updateActive();
+  }
+
+  function choose(slug) {
+    const changed = slug !== selectedSlug;
+    selectedSlug = slug;
+    hidden.value = selectedSlug;
+    syncInput();
+    close();
+    if (changed) onSelect(selectedSlug);
+  }
+
+  function clearSelection() {
+    const hadValue = selectedSlug !== '' || input.value !== '';
+    selectedSlug = '';
+    hidden.value = '';
+    input.value = '';
+    updateClearButton();
+    close();
+    if (hadValue) onSelect('');
+    open('');
+  }
+
+  input.addEventListener('focus', () => {
+    if (!isOpen) open('');
+  });
+  input.addEventListener('click', () => {
+    if (!isOpen) open('');
+  });
+  input.addEventListener('input', () => {
+    updateClearButton();
+    open(input.value);
+  });
+  input.addEventListener('blur', () => {
+    setTimeout(() => {
+      if (!root.contains(document.activeElement)) {
+        revert();
+        close();
+      }
+    }, 0);
+  });
+  input.addEventListener('keydown', (event) => {
+    if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      if (!isOpen) {
+        open('');
+        return;
+      }
+      if (!visible.length) return;
+      activeIndex = activeIndex < 0 ? 0 : (activeIndex + 1) % visible.length;
+      updateActive();
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      if (!isOpen) {
+        open('');
+        return;
+      }
+      if (!visible.length) return;
+      activeIndex = activeIndex <= 0 ? visible.length - 1 : activeIndex - 1;
+      updateActive();
+    } else if (event.key === 'Home' && isOpen) {
+      event.preventDefault();
+      activeIndex = visible.length ? 0 : -1;
+      updateActive();
+    } else if (event.key === 'End' && isOpen) {
+      event.preventDefault();
+      activeIndex = visible.length ? visible.length - 1 : -1;
+      updateActive();
+    } else if (event.key === 'Enter') {
+      if (isOpen) event.preventDefault();
+      if (isOpen && activeIndex >= 0 && visible[activeIndex]) choose(visible[activeIndex].slug);
+    } else if (event.key === 'Escape') {
+      if (isOpen) {
+        event.preventDefault();
+        event.stopPropagation();
+        revert();
+        close();
+      }
+    } else if (event.key === 'Tab') {
+      revert();
+      close();
+    }
+  });
+
+  listbox.addEventListener('mousedown', (event) => {
+    if (event.target.closest('[role="option"]')) event.preventDefault();
+  });
+  listbox.addEventListener('mousemove', (event) => {
+    const option = event.target.closest('[role="option"]');
+    if (!option) return;
+    const index = Number(option.dataset.index);
+    if (!Number.isInteger(index) || index === activeIndex) return;
+    activeIndex = index;
+    updateActive({ scroll: false });
+  });
+  listbox.addEventListener('click', (event) => {
+    const option = event.target.closest('[role="option"]');
+    if (!option) return;
+    choose(option.getAttribute('data-slug') || '');
+  });
+
+  if (clearButton) {
+    clearButton.addEventListener('mousedown', (event) => event.preventDefault());
+    clearButton.addEventListener('click', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      clearSelection();
+      input.focus();
+    });
+  }
+
+  return {
+    setItems(nextItems) {
+      items = Array.isArray(nextItems)
+        ? nextItems.filter((party) => party && typeof party.slug === 'string').map(preparePartyItem)
+        : [];
+      if (selectedSlug && !items.some((item) => item.slug === selectedSlug)) selectedSlug = '';
+      hidden.value = selectedSlug;
+      if (!isOpen) syncInput();
+      if (isOpen) open(query);
+    },
+    setValue(slug, { notify = false } = {}) {
+      const next = slug && items.some((item) => item.slug === slug) ? slug : '';
+      const changed = next !== selectedSlug;
+      selectedSlug = next;
+      hidden.value = selectedSlug;
+      syncInput();
+      close();
+      if (notify && changed) onSelect(selectedSlug);
+    },
+    close
+  };
+}
+
 /* Public desk and site configuration */
 function openDesk() {
   clearUploadError();
@@ -785,10 +1155,32 @@ function openDesk() {
   setTimeout(() => els.summary.focus(), 40);
 }
 
+function updatePartyRegisterCopy(register) {
+  if (!els.partyRegisterHint) return;
+  if (!register) {
+    els.partyRegisterHint.textContent = 'Search the official political party register by name, abbreviation or code.';
+    return;
+  }
+  const source = register.sourceLabel || 'Official political register';
+  const asOf = register.asOf ? formatDate(register.asOf) : '';
+  const counts = `${register.registeredCount} fully registered and ${register.provisionalCount} provisionally registered parties`;
+  els.partyRegisterHint.textContent = `${source}${asOf ? ` register as at ${asOf}` : ''}: ${counts}. Search by name, abbreviation or registration code.`;
+  if (els.partyFilterSearch) {
+    els.partyFilterSearch.title = `${counts} available. Search by name, abbreviation or code.`;
+  }
+}
+
 function applySiteConfig(data) {
   if (!data || typeof data !== 'object') return;
   if (Number.isFinite(data.maxVideoBytes) && data.maxVideoBytes > 0) state.maxVideoBytes = data.maxVideoBytes;
   if (Number.isFinite(data.maxImageBytes) && data.maxImageBytes > 0) state.maxImageBytes = data.maxImageBytes;
+  if (Array.isArray(data.parties)) {
+    state.parties = data.parties;
+    state.partySlugs = new Set(data.parties.map((party) => party.slug));
+    if (filterCombo) filterCombo.setItems(state.parties);
+    if (uploadCombo) uploadCombo.setItems(state.parties);
+  }
+  updatePartyRegisterCopy(data.partyRegister);
   if (els.fileLimits) {
     els.fileLimits.textContent = `MP4 or WebM up to ${formatBytes(state.maxVideoBytes)}. JPEG, PNG or WebP up to ${formatBytes(state.maxImageBytes)} each.`;
   }
@@ -900,7 +1292,7 @@ function validateUploadForm() {
   if (speaker.length > 80) return { message: 'Keep the speaker name to 80 characters or fewer.', field: els.speaker };
 
   const party = els.party.value;
-  if (!PARTY_SLUGS.has(party)) return { message: 'Choose a political affiliation from the list.', field: els.party };
+  if (!state.partySlugs.has(party)) return { message: 'Choose a political affiliation from the list.', field: els.partySearch };
   if (party === 'other') {
     const other = els.partyOther.value.trim();
     if (other.length < 2) return { message: 'Name the party, movement or office for this affiliation.', field: els.partyOther };
@@ -1016,6 +1408,7 @@ function addFiles(fileList) {
 
 function resetUploadForm() {
   els.uploadForm.reset();
+  if (uploadCombo) uploadCombo.setValue('');
   state.selectedFiles = [];
   renderFilePreviews();
   applyPartyOtherVisibility();
@@ -1135,12 +1528,6 @@ function bindEvents() {
     });
   }
 
-  els.partyFilter.addEventListener('change', () => {
-    state.filters.party = els.partyFilter.value;
-    syncFilterControls();
-    loadStatements({ reset: true });
-  });
-
   els.sortFilter.addEventListener('change', () => {
     state.filters.sort = els.sortFilter.value === 'oldest' ? 'oldest' : 'newest';
     syncFilterControls();
@@ -1180,7 +1567,11 @@ function bindEvents() {
   els.detailDialog.addEventListener('close', () => {
     detailState.seq += 1;
     detailState.item = null;
+    detailState.requestedId = null;
     els.detailContent.replaceChildren();
+    if (new URLSearchParams(window.location.search).has('statement')) {
+      updateStatementUrl(null, 'replace');
+    }
     syncModalBodyState();
   });
   els.detailClose.addEventListener('click', () => els.detailDialog.close());
@@ -1229,11 +1620,6 @@ function bindEvents() {
     }
   });
   els.summary.addEventListener('input', updateSummaryCount);
-  els.party.addEventListener('change', () => {
-    clearFieldInvalid(els.party);
-    applyPartyOtherVisibility();
-    if (els.party.value === 'other') els.partyOther.focus();
-  });
 
   els.dropzone.addEventListener('click', () => els.fileInput.click());
   els.dropzone.addEventListener('keydown', (event) => {
@@ -1266,19 +1652,39 @@ function bindEvents() {
   window.addEventListener('drop', (event) => {
     if (event.dataTransfer && Array.from(event.dataTransfer.types || []).includes('Files')) event.preventDefault();
   });
+  window.addEventListener('popstate', () => {
+    const params = new URLSearchParams(window.location.search);
+    const id = params.get('statement') || '';
+    if (STATEMENT_ID_PATTERN.test(id)) {
+      if (id !== detailState.requestedId || !els.detailDialog.open) openDetail(id, { historyMode: 'none' });
+      return;
+    }
+    if (params.has('statement')) updateStatementUrl(null, 'replace');
+    if (els.detailDialog.open) els.detailDialog.close();
+  });
+}
+
+function openStatementFromLocation() {
+  const params = new URLSearchParams(window.location.search);
+  if (!params.has('statement')) return;
+  const id = params.get('statement') || '';
+  if (STATEMENT_ID_PATTERN.test(id)) openDetail(id, { historyMode: 'none' });
+  else updateStatementUrl(null, 'replace');
 }
 
 function init() {
   const ids = [
     'openDeskTop', 'openDeskHero', 'openDeskFooter', 'emptyUpload',
     'statStatements', 'statSpeakers', 'statParties', 'statSince', 'featureCard', 'ledgerCount',
-    'searchInput', 'searchClear', 'typeAll', 'typeVideo', 'typeImage', 'partyFilter', 'sortFilter',
+    'searchInput', 'searchClear', 'typeAll', 'typeVideo', 'typeImage', 'partyFilterCombo',
+    'partyFilterSearch', 'partyFilter', 'partyFilterClear', 'partyFilterListbox', 'sortFilter',
     'clearFilters', 'resultSummary', 'cardsGrid', 'emptyState', 'emptyTitle', 'emptyText', 'emptyClear',
     'loadMore', 'verifyResult', 'verifyIcon', 'verifyTitleText', 'verifyDetail', 'verifyButton', 'verifyButtonText',
     'detailDialog', 'detailClose', 'detailContent',
     'moderatorAccessButton', 'moderatorDialog', 'moderatorClose', 'moderatorForm', 'moderatorToken', 'moderatorError', 'moderatorSubmit',
     'deskDialog', 'deskClose', 'deskUpload',
-    'uploadForm', 'summary', 'summaryCount', 'speaker', 'party', 'partyOtherWrap', 'partyOther',
+    'uploadForm', 'summary', 'summaryCount', 'speaker', 'partyCombo', 'partySearch', 'party', 'partyClear', 'partyListbox',
+    'partyRegisterHint', 'partyOtherWrap', 'partyOther',
     'location', 'saidOn', 'sourceUrl', 'dropzone', 'fileInput', 'dropHint', 'fileLimits', 'filePreview', 'attest',
     'uploadError', 'uploadProgress', 'uploadProgressText', 'uploadProgressBar', 'uploadProgressPercent',
     'publishButton', 'publishButtonText', 'toast', 'toastText', 'toastIcon',
@@ -1288,6 +1694,34 @@ function init() {
   for (const id of ids) els[id] = getElement(id);
 
   mountIcons();
+  filterCombo = setupAffiliationCombobox({
+    root: els.partyFilterCombo,
+    input: els.partyFilterSearch,
+    hidden: els.partyFilter,
+    listbox: els.partyFilterListbox,
+    clearButton: els.partyFilterClear,
+    allowEmpty: true,
+    emptyLabel: 'All affiliations',
+    onSelect: (slug) => {
+      if (state.filters.party === slug) return;
+      state.filters.party = slug;
+      syncFilterControls();
+      loadStatements({ reset: true });
+    }
+  });
+  uploadCombo = setupAffiliationCombobox({
+    root: els.partyCombo,
+    input: els.partySearch,
+    hidden: els.party,
+    listbox: els.partyListbox,
+    clearButton: els.partyClear,
+    allowEmpty: false,
+    onSelect: (slug) => {
+      clearFieldInvalid(els.partySearch);
+      applyPartyOtherVisibility();
+      if (slug === 'other') els.partyOther.focus();
+    }
+  });
   els.saidOn.min = MIN_DATE;
   els.saidOn.max = todayISO();
   els.saidOn.value = todayISO();
@@ -1297,6 +1731,7 @@ function init() {
   bindEvents();
   loadSiteConfig();
   loadStatements({ reset: true, updateFeature: true });
+  openStatementFromLocation();
 }
 
 init();

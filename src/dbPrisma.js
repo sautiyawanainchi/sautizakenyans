@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { PrismaClient } from '@prisma/client';
 import { HttpError, randomId, safeEqualHex, escapeLike } from './security.js';
+import { affiliationKey, affiliationLabels, knownAffiliationLabels } from './parties.js';
 import {
   archiveEventHash,
   GENESIS_HASH,
@@ -13,6 +14,26 @@ import {
 const HEX_64 = /^[a-f0-9]{64}$/;
 const STATEMENT_LOCK = 71342001n;
 const ARCHIVE_LOCK = 71342002n;
+const KNOWN_AFFILIATION_LABELS = knownAffiliationLabels();
+
+function partyWhere(party) {
+  if (party === 'other') {
+    return {
+      party: 'other',
+      ...(KNOWN_AFFILIATION_LABELS.length
+        ? { NOT: { partyName: { in: KNOWN_AFFILIATION_LABELS, mode: 'insensitive' } } }
+        : {})
+    };
+  }
+  const labels = affiliationLabels(party);
+  if (labels.length === 0) return { party };
+  return {
+    OR: [
+      { party },
+      { party: 'other', partyName: { in: labels, mode: 'insensitive' } }
+    ]
+  };
+}
 
 function orderedMedia(media) {
   return [...media].sort((left, right) => left.sortOrder - right.sortOrder || left.id.localeCompare(right.id));
@@ -128,16 +149,19 @@ export function createPrismaRepository({ dataDir, appSecret, databaseUrl }) {
 
   async function listStatements({ q = '', party = '', type = '', sort = 'newest', limit = 9, offset = 0 } = {}) {
     const escapedQuery = escapeLike(q);
-    const active = { archiveEvent: { is: null } };
-    const where = {
-      ...active,
-      ...(party ? { party } : {}),
-      ...(type ? { mediaKind: type } : {}),
-      ...(q ? {
+    const clauses = [];
+    if (q) {
+      clauses.push({
         OR: ['summary', 'speaker', 'partyName', 'location'].map((field) => ({
           [field]: { contains: escapedQuery, mode: 'insensitive' }
         }))
-      } : {})
+      });
+    }
+    if (party) clauses.push(partyWhere(party));
+    if (type) clauses.push({ mediaKind: type });
+    const where = {
+      archiveEvent: { is: null },
+      ...(clauses.length ? { AND: clauses } : {})
     };
     const safeLimit = Math.min(24, Math.max(1, Number.isInteger(limit) ? limit : 9));
     const safeOffset = Math.max(0, Number.isInteger(offset) ? offset : 0);
@@ -147,7 +171,7 @@ export function createPrismaRepository({ dataDir, appSecret, databaseUrl }) {
         tx.statement.findMany({
           where,
           include: { media: { orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }] } },
-          orderBy: sort === 'oldest' ? [{ saidOn: 'asc' }, { seq: 'asc' }] : [{ saidOn: 'desc' }, { seq: 'desc' }],
+          orderBy: sort === 'oldest' ? [{ createdAt: 'asc' }, { seq: 'asc' }] : [{ createdAt: 'desc' }, { seq: 'desc' }],
           take: safeLimit,
           skip: safeOffset
         })
@@ -268,9 +292,15 @@ export function createPrismaRepository({ dataDir, appSecret, databaseUrl }) {
       SELECT
         COUNT(*)::integer AS "statements",
         COUNT(DISTINCT speaker)::integer AS "speakers",
-        COUNT(DISTINCT party)::integer AS "parties",
         MIN(said_on) AS "firstDate",
         MAX(said_on) AS "latestDate"
+      FROM statements
+      WHERE NOT EXISTS (
+        SELECT 1 FROM archive_events AS archived WHERE archived.statement_id = statements.id
+      )
+    `;
+    const affiliations = await prisma.$queryRaw`
+      SELECT DISTINCT party, party_name AS "partyName"
       FROM statements
       WHERE NOT EXISTS (
         SELECT 1 FROM archive_events AS archived WHERE archived.statement_id = statements.id
@@ -279,7 +309,7 @@ export function createPrismaRepository({ dataDir, appSecret, databaseUrl }) {
     return {
       statements: result.statements,
       speakers: result.speakers,
-      parties: result.parties,
+      parties: new Set(affiliations.map((entry) => affiliationKey(entry.party, entry.partyName))).size,
       firstDate: result.firstDate,
       latestDate: result.latestDate
     };

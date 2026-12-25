@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { HttpError, randomId, safeEqualHex, escapeLike } from './security.js';
+import { affiliationKey, affiliationLabels, knownAffiliationLabels } from './parties.js';
 import { createPrismaRepository } from './dbPrisma.js';
 import {
   archiveEventHash,
@@ -12,6 +13,26 @@ import {
 } from './ledger.js';
 
 const HEX_64 = /^[a-f0-9]{64}$/;
+const KNOWN_AFFILIATION_LABELS_LOWER = knownAffiliationLabels().map((label) => label.toLowerCase());
+
+function addPartyFilter(clauses, params, party) {
+  if (party === 'other') {
+    clauses.push("party = 'other'");
+    if (KNOWN_AFFILIATION_LABELS_LOWER.length) {
+      clauses.push(`lower(trim(partyName)) NOT IN (${KNOWN_AFFILIATION_LABELS_LOWER.map(() => '?').join(', ')})`);
+      params.push(...KNOWN_AFFILIATION_LABELS_LOWER);
+    }
+    return;
+  }
+  const labels = affiliationLabels(party).map((label) => label.toLowerCase());
+  if (labels.length === 0) {
+    clauses.push('party = ?');
+    params.push(party);
+    return;
+  }
+  clauses.push(`(party = ? OR (party = 'other' AND lower(trim(partyName)) IN (${labels.map(() => '?').join(', ')})))`);
+  params.push(party, ...labels);
+}
 
 
 export function createSqliteRepository({ dataDir, appSecret }) {
@@ -62,6 +83,7 @@ export function createSqliteRepository({ dataDir, appSecret }) {
     );
 
     CREATE INDEX IF NOT EXISTS statementsByDate ON statements (saidOn DESC, seq DESC);
+    CREATE INDEX IF NOT EXISTS statementsByAddedAt ON statements (createdAt DESC, seq DESC);
     CREATE INDEX IF NOT EXISTS mediaByStatement ON media (statementId, sortOrder);
 
     CREATE TABLE IF NOT EXISTS submission_guards (
@@ -277,15 +299,14 @@ export function createSqliteRepository({ dataDir, appSecret }) {
       params.push(needle, needle, needle, needle);
     }
     if (party) {
-      clauses.push('party = ?');
-      params.push(party);
+      addPartyFilter(clauses, params, party);
     }
     if (type) {
       clauses.push('mediaKind = ?');
       params.push(type);
     }
     const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
-    const order = sort === 'oldest' ? 'saidOn ASC, seq ASC' : 'saidOn DESC, seq DESC';
+    const order = sort === 'oldest' ? 'createdAt ASC, seq ASC' : 'createdAt DESC, seq DESC';
     const safeLimit = Math.min(24, Math.max(1, Number.isInteger(limit) ? limit : 9));
     const safeOffset = Math.max(0, Number.isInteger(offset) ? offset : 0);
 
@@ -451,7 +472,6 @@ export function createSqliteRepository({ dataDir, appSecret }) {
       SELECT
         COUNT(*) AS statements,
         COUNT(DISTINCT speaker) AS speakers,
-        COUNT(DISTINCT party) AS parties,
         MIN(saidOn) AS firstDate,
         MAX(saidOn) AS latestDate
       FROM statements
@@ -459,10 +479,17 @@ export function createSqliteRepository({ dataDir, appSecret }) {
         SELECT 1 FROM archive_events AS archived WHERE archived.statementId = statements.id
       )
     `).get();
+    const affiliations = db.prepare(`
+      SELECT DISTINCT party, partyName
+      FROM statements
+      WHERE NOT EXISTS (
+        SELECT 1 FROM archive_events AS archived WHERE archived.statementId = statements.id
+      )
+    `).all();
     return {
       statements: Number(row.statements),
       speakers: Number(row.speakers),
-      parties: Number(row.parties),
+      parties: new Set(affiliations.map((entry) => affiliationKey(entry.party, entry.partyName))).size,
       firstDate: row.firstDate || null,
       latestDate: row.latestDate || null
     };

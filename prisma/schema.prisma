@@ -28,6 +28,7 @@ model Statement {
   archiveEvent     ArchiveEvent?
 
   @@index([saidOn(sort: Desc), seq(sort: Desc)])
+  @@index([createdAt(sort: Desc), seq(sort: Desc)])
   @@map("statements")
 }
 
