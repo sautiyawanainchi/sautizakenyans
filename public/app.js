@@ -1190,7 +1190,7 @@ async function loadSiteConfig() {
 
 /* Desk: upload form */
 function updateSummaryCount() {
-  els.summaryCount.textContent = `${els.summary.value.length} / 600`;
+  els.summaryCount.textContent = `${els.summary.value.length} / 1200`;
 }
 
 function clearFieldInvalid(field) {
@@ -1256,7 +1256,7 @@ function validateSourceUrl(value) {
 function validateUploadForm() {
   const summary = els.summary.value.trim();
   if (summary.length < 12) return { message: 'Write at least 12 characters describing what was said.', field: els.summary };
-  if (summary.length > 600) return { message: 'Keep the summary to 600 characters or fewer.', field: els.summary };
+  if (summary.length > 1200) return { message: 'Keep the summary to 1200 characters or fewer.', field: els.summary };
 
   const speaker = els.speaker.value.trim();
   if (speaker.length < 2) return { message: 'Enter the name of the person who said it.', field: els.speaker };

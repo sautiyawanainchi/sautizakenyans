@@ -126,7 +126,7 @@ export function validateStatementFields(rawFields, now = new Date()) {
   }
 
   const summary = sanitizeText(rawFields['summary'], {
-    maxLength: 600,
+    maxLength: 1200,
     minLength: 12,
     multiline: true,
     field: 'summary',

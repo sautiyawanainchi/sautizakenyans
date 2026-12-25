@@ -189,6 +189,11 @@ test('media detection relies on file signatures and validates statement fields',
   assert.equal(fields.partyName, 'United Democratic Alliance');
 
   assert.throws(() => validateStatementFields(defaultFields({ party: 'not_a_party' })), HttpError);
+  assert.equal(validateStatementFields(defaultFields({ summary: 'a'.repeat(1200) })).summary.length, 1200);
+  assert.throws(
+    () => validateStatementFields(defaultFields({ summary: 'a'.repeat(1201) })),
+    (error) => error instanceof HttpError && error.code === 'TEXT_TOO_LONG'
+  );
   assert.throws(() => validateStatementFields(defaultFields({ saidOn: '2024-02-29' })), HttpError);
   assert.throws(() => validateStatementFields(defaultFields({ saidOn: '2024-05-31' })), HttpError);
   assert.throws(() => validateStatementFields(defaultFields({ saidOn: '2030-01-01' }), new Date('2026-12-23T00:00:00Z')), HttpError);
