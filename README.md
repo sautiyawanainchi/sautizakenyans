@@ -55,7 +55,34 @@ For HTTPS deployments, terminate TLS in front of the app, bind `HOST=127.0.0.1`,
 * `npm start` runs the server with `node server.js`.
 * `npm run dev` runs the server with Node watch mode.
 * `npm run seed` validates and seals the sourced seed records into an empty archive.
+* `npm run db:migrate:deploy` applies checked-in Prisma migrations to the configured PostgreSQL database.
+* `npm run db:import-sqlite` imports the local SQLite archive into an empty PostgreSQL database and copies its media to private Vercel Blob storage.
+* `npm run db:import-sqlite:reseal` imports into an empty database while creating a new HMAC chain with the configured `APP_SECRET`. Use it only when the original signing secret cannot be recovered; this changes every statement seal and is not a preservation of the original chain.
 * `npm test` runs the security and behaviour test suite.
+
+## Vercel database setup
+
+Local development continues to use SQLite unless `DATABASE_URL` is set. Vercel deployments use Prisma Postgres and private Vercel Blob storage; public file URLs are never exposed, so archived media stays inaccessible through the application.
+
+Configure these Vercel production environment variables:
+
+* `DATABASE_URL` for application connections to Prisma Postgres.
+* `PRISMA_DATABASE_URL` for direct Prisma schema migrations.
+* `BLOB_READ_WRITE_TOKEN` from a Blob store connected to this Vercel project.
+* `APP_SECRET`, set to the same value used by the existing local archive when importing its sealed records. Do not rotate it after import.
+
+Migrations are explicit; application startup does not automatically seed or migrate the database. For the approved SQLite import, keep the local `data/` directory and add the production `DATABASE_URL`, `PRISMA_DATABASE_URL`, and `BLOB_READ_WRITE_TOKEN` to your ignored local `.env` without sharing or committing their values. Ensure the local `APP_SECRET` exactly matches the value configured in Vercel. Then run:
+
+```sh
+npm run db:migrate:deploy
+npm run db:import-sqlite
+```
+
+The standard import verifies the source HMAC chain and every media file, refuses a non-empty PostgreSQL archive, preserves record IDs and seals, and uploads media privately. Blob requests retry transient network failures with bounded backoff, and the import verifies objects from earlier partial attempts before continuing. Mismatched existing objects cause it to stop. Keep the SQLite archive as a backup until the deployed PostgreSQL archive has passed `/api/integrity`.
+
+If the original `APP_SECRET` cannot be recovered, do not use the standard import. The explicit `npm run db:import-sqlite:reseal` command preserves statement fields and media but generates new seals with the current `APP_SECRET`. Original seals cannot be validated or preserved in this mode; keep the SQLite archive unchanged as the historical source.
+
+`vercel env run` does not provide Vercel Secret values to local commands. Retrieve any required production connection values through the Vercel/Prisma dashboard and place them only in the ignored local `.env`; never paste them into chat or commit them.
 
 ## Using the archive
 
@@ -93,7 +120,7 @@ Sauti ya Wananchi is built so that public access is open but the record cannot b
 
 ### Append only ledger
 
-* Statements, media metadata and submission guard records live in SQLite tables with triggers that abort every `UPDATE` and `DELETE`.
+* Statements, media metadata and submission guard records live in SQLite locally and PostgreSQL on Vercel. Both schemas reject `UPDATE` and `DELETE` operations on the append-only ledger tables.
 * The application exposes only create, read and verify operations for records. There is no edit or delete route.
 * Each record stores the previous record hash and its own HMAC SHA256 seal over the canonical statement and media metadata. The chain begins from a fixed genesis value.
 * Each stored file has its own SHA256 and byte size recorded inside the sealed chain. Seeded video posters are sealed in the same way.
@@ -160,22 +187,25 @@ Multipart fields: `summary`, `speaker`, `party`, optional `partyOther`, `locatio
 
 Runtime data is stored in `data/`, which is ignored by git:
 
-* `data/sauti.db` holds statements, media metadata and hashed submission guards.
-* `data/uploads/` holds stored media and sealed posters, with random file names.
+* `data/sauti.db` holds the local SQLite statements, media metadata and hashed submission guards.
+* `data/uploads/` holds local media and sealed posters, with random file names. Vercel media is stored privately in Blob.
 * `data/tmp/` holds private temporary upload files during parsing.
 
-Back up `data/`, `.env` and `APP_SECRET` together. `APP_SECRET` is required to verify existing seals and submission guard hashes, so rotating it will make old records fail their seal checks. Deleting `data/` and running `npm run seed` again creates a fresh seeded archive with new IDs and seals.
+Back up the local `data/` directory, `.env`, and `APP_SECRET` together. PostgreSQL data and private Blob objects require backups through their providers. `APP_SECRET` is required to verify existing seals and submission guard hashes, so rotating it will make old records fail their seal checks. Deleting local `data/` and running `npm run seed` again creates a fresh seeded archive with new IDs and seals.
 
 ## Configuration reference
 
 * `HOST` and `PORT` set the local listening address and port.
 * `APP_SECRET` is the signing secret for record seals and hashed client addresses. Minimum 32 characters.
-* `DATA_DIR` selects the database and upload directory. Defaults to `./data`.
+* `DATABASE_URL` enables Prisma Postgres instead of local SQLite.
+* `PRISMA_DATABASE_URL` is the direct connection used by Prisma migrations.
+* `BLOB_READ_WRITE_TOKEN` enables private Vercel Blob storage for media.
+* `DATA_DIR` selects the local database and upload directory. On Vercel, temporary files are always placed under writable `/tmp`; durable records and media live in PostgreSQL and private Blob storage.
 * `UPLOAD_LIMIT_PER_HOUR` caps submissions per client address per hour.
 * `MAX_VIDEO_MB`, `MAX_IMAGE_MB` and `MAX_REQUEST_MB` set upload byte ceilings.
 * `TRUST_PROXY` enables reading the client address from trusted proxy headers.
 * `ENABLE_HSTS` sends HSTS headers when the site is served over HTTPS.
-* `AUTO_SEED` seeds an empty archive at startup. It is off by default.
+* `AUTO_SEED` seeds an empty archive at startup when explicitly enabled. It is off by default.
 * `GITHUB_REPO_URL` sets repository links for issues and contributions in the footer.
 
 ## Project layout
@@ -183,10 +213,14 @@ Back up `data/`, `.env` and `APP_SECRET` together. `APP_SECRET` is required to v
 * `server.js` starts the local Node server.
 * `src/config.js` loads `.env` and validates configuration.
 * `src/security.js` holds sanitisation, validation, media signature detection, party definitions and rate limiting.
-* `src/db.js` owns the SQLite schema, append only triggers, hash chain, duplicate guards and queries.
+* `src/db.js` selects the local SQLite or Prisma Postgres repository.
+* `src/dbPrisma.js` implements the PostgreSQL ledger and transactional queries.
+* `src/ledger.js` owns the shared HMAC/hash-chain serialization.
+* `src/mediaStorage.js` stores local media or private Vercel Blob objects.
 * `src/uploads.js` streams multipart uploads into private temporary files and checks file integrity.
 * `src/app.js` is the HTTP handler, routing, upload checks, media serving and security headers.
 * `src/seed.js` is the seed script entry point and `src/seedArchive.js` contains the seeding logic.
+* `src/migrateSqliteToPostgres.js` performs the guarded one-time SQLite import.
 * `seed/records.js` and `seed/media/` hold the sourced seed data and archive made visuals.
 * `public/` holds the static frontend, bundled fonts and styles.
 * `tests/security.test.js` covers sanitisation, uploads, public submissions, duplicate refusal, rate limits, integrity and tamper detection.
