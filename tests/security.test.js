@@ -8,6 +8,8 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { createApp } from '../src/app.js';
 import { ROOT_DIR, readConfig } from '../src/config.js';
+import { GENESIS_HASH, recordHash, resealStatements } from '../src/ledger.js';
+import { retryBlobRequest } from '../src/mediaStorage.js';
 import {
   HttpError,
   detectMedia,
@@ -25,6 +27,59 @@ const MP4 = Buffer.concat([
   Buffer.from('isomiso2mp41'),
   Buffer.alloc(24)
 ]);
+
+test('resealing retains record content and builds a new ordered HMAC chain', () => {
+  const first = {
+    seq: 1, id: 'st_000000000000000000000001', summary: 'First statement',
+    speaker: 'Speaker One', party: 'uda', partyName: 'UDA', location: 'Nairobi',
+    saidOn: '2024-06-26', sourceUrl: null, mediaKind: 'image', mediaCount: 1,
+    createdAt: '2024-06-26T00:00:00.000Z', prevHash: 'a'.repeat(64), recordHash: 'b'.repeat(64)
+  };
+  const second = {
+    ...first, seq: 2, id: 'st_000000000000000000000002',
+    summary: 'Second statement', prevHash: 'c'.repeat(64), recordHash: 'd'.repeat(64)
+  };
+  const media = [first, second].map((row, index) => ({
+    id: `md_${String(index + 1).padStart(24, '0')}`,
+    statementId: row.id, kind: 'image', mime: 'image/png', ext: 'png',
+    size: 1, sha256: String(index + 1).repeat(64),
+    diskName: `file_${String(index + 1).padStart(32, '0')}.png`,
+    posterName: null, posterSha256: null, posterSize: null,
+    sortOrder: 0, createdAt: row.createdAt
+  }));
+
+  const resealed = resealStatements([first, second], media, APP_SECRET);
+  assert.equal(resealed[0].prevHash, GENESIS_HASH);
+  assert.equal(resealed[1].prevHash, resealed[0].recordHash);
+  assert.notEqual(resealed[0].recordHash, first.recordHash);
+  assert.equal(resealed[0].summary, first.summary);
+  assert.equal(resealed[1].summary, second.summary);
+  assert.equal(
+    resealed[1].recordHash,
+    recordHash(resealed[0].recordHash, resealed[1], [media[1]], APP_SECRET)
+  );
+});
+
+test('Blob import retries transient network failures but propagates permanent errors', async () => {
+  let attempts = 0;
+  const delays = [];
+  const result = await retryBlobRequest(async () => {
+    attempts += 1;
+    if (attempts === 1) {
+      throw new TypeError('fetch failed', { cause: { code: 'UND_ERR_CONNECT_TIMEOUT' } });
+    }
+    return 'verified';
+  }, { wait: async (delay) => delays.push(delay), onRetry: () => {} });
+  assert.equal(result, 'verified');
+  assert.equal(attempts, 2);
+  assert.deepEqual(delays, [500]);
+
+  const permanent = new Error('invalid Blob token');
+  await assert.rejects(
+    retryBlobRequest(async () => { throw permanent; }, { wait: async () => assert.fail('must not retry') }),
+    (error) => error === permanent
+  );
+});
 
 function defaultFields(overrides = {}) {
   return {
@@ -151,19 +206,44 @@ test('configuration keeps moderation optional and adapts to Vercel', () => {
   assert.equal(local.maxRequestBytes, 84 * 1024 * 1024);
   assert.equal(local.uploadLimitPerHour, 30);
 
-  const vercel = readConfig({ APP_SECRET: 'x'.repeat(32), VERCEL: '1' }, '/var/task');
+  const vercel = readConfig({
+    APP_SECRET: 'x'.repeat(32),
+    VERCEL: '1',
+    DATABASE_URL: 'postgresql://user:pass@db.example.com/app',
+    PRISMA_DATABASE_URL: 'postgresql://user:pass@db.example.com/app',
+    BLOB_READ_WRITE_TOKEN: 'test_blob_token'
+  }, '/var/task');
   assert.equal(vercel.vercel, true);
   assert.equal(vercel.trustProxy, true);
-  assert.equal(vercel.autoSeed, true);
+  assert.equal(vercel.autoSeed, false);
   assert.equal(vercel.hsts, true);
+  assert.equal(vercel.databaseUrl, 'postgresql://user:pass@db.example.com/app');
+  assert.equal(vercel.prismaDatabaseUrl, 'postgresql://user:pass@db.example.com/app');
+  assert.equal(vercel.blobReadWriteToken, 'test_blob_token');
   assert.equal(vercel.dataDir, '/tmp/sauti');
   assert.equal(vercel.maxVideoBytes, 4 * 1024 * 1024);
   assert.equal(vercel.maxImageBytes, 4 * 1024 * 1024);
   assert.equal(vercel.maxRequestBytes, Math.floor(4.5 * 1024 * 1024));
+  assert.throws(
+    () => readConfig({ APP_SECRET: 'x'.repeat(32), VERCEL: '1' }),
+    /DATABASE_URL/
+  );
+  assert.throws(
+    () => readConfig({
+      APP_SECRET: 'x'.repeat(32),
+      VERCEL: '1',
+      DATABASE_URL: 'postgresql://db.example.com/app',
+      PRISMA_DATABASE_URL: 'postgresql://db.example.com/app'
+    }),
+    /BLOB_READ_WRITE_TOKEN/
+  );
 
   const custom = readConfig({
     APP_SECRET: 'x'.repeat(32),
     VERCEL: '1',
+    DATABASE_URL: 'postgresql://user:pass@db.example.com/app',
+    PRISMA_DATABASE_URL: 'postgresql://user:pass@db.example.com/app',
+    BLOB_READ_WRITE_TOKEN: 'test_blob_token',
     TRUST_PROXY: 'false',
     AUTO_SEED: 'false',
     MAX_VIDEO_MB: '12',
@@ -179,7 +259,7 @@ test('configuration keeps moderation optional and adapts to Vercel', () => {
   assert.equal(custom.maxImageBytes, 3 * 1024 * 1024);
   assert.equal(custom.maxRequestBytes, 16 * 1024 * 1024);
   assert.equal(custom.uploadLimitPerHour, 7);
-  assert.equal(custom.dataDir, '/var/data/sauti');
+  assert.equal(custom.dataDir, '/tmp/sauti');
   assert.equal(custom.githubUrl, 'https://github.com/example/sauti');
 });
 
@@ -334,6 +414,25 @@ test('valid public uploads are sanitised, stored under random private names and 
   assert.equal((await fetch(`${base}/api/statements?party=${encodeURIComponent("uda' OR 1=1 --")}`)).status, 422);
 
   assert.equal(app.repo.count(), 1);
+});
+
+test('SQLite migration export preserves ledger, media, duplicate guard and archive rows', async (t) => {
+  const { app, base } = await makeServer(t);
+  const response = await submit(base);
+  assert.equal(response.status, 201);
+  const { item } = await response.json();
+  app.repo.archiveStatement(item.id, 'This information could not be verified.');
+
+  const exported = app.repo.exportForMigration();
+  assert.equal(exported.statements.length, 1);
+  assert.equal(exported.media.length, 1);
+  assert.equal(exported.submissionGuards.length, 1);
+  assert.equal(exported.archiveEvents.length, 1);
+  assert.equal(exported.statements[0].id, item.id);
+  assert.equal(exported.media[0].statementId, item.id);
+  assert.equal(exported.submissionGuards[0].statementId, item.id);
+  assert.equal(exported.archiveEvents[0].statementId, item.id);
+  assert.equal(exported.archiveEvents[0].statementHash, exported.statements[0].recordHash);
 });
 
 test('maintainers can permanently archive records without changing the sealed public ledger', async (t) => {
