@@ -107,6 +107,7 @@ export function readConfig(env = process.env, rootDir = ROOT_DIR) {
     archiveAdminToken,
     dataDir,
     publicDir: path.join(rootDir, 'public'),
+    templatePath: path.join(rootDir, 'views', 'index.html'),
     vercel: onVercel,
     trustProxy,
     hsts,

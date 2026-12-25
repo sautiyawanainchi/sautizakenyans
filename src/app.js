@@ -24,13 +24,18 @@ const MEDIA_POSTER_PATH = /^\/api\/media\/(md_[a-f0-9]{24})\/poster$/;
 const ADMIN_ARCHIVE_PATH = /^\/api\/admin\/statements\/(st_[a-f0-9]{24})\/archive$/;
 const PARTY_SLUGS = new Set(PARTIES.map((party) => party.slug));
 const ARCHIVE_NOTICE = 'This information could not be verified.';
+const DOCUMENT_ROUTES = new Set(['/', '/index.html']);
+const PREVIEW_MARKER = '<!--PREVIEW_META-->';
+const DEFAULT_SITE_TITLE = 'Sauti ya Wananchi | What they said, on the record';
+const DEFAULT_SITE_DESCRIPTION = 'A secure public archive of statements by Kenyan leaders, from the Gen Z protests of June 2024 to today. Sourced, searchable and sealed against tampering.';
+const DEFAULT_PREVIEW_IMAGE_PATH = '/og-default.jpg';
+const PREVIEW_DESCRIPTION_LIMIT = 200;
 
 const STATIC_ROUTES = new Map([
-  ['/', ['index.html', 'text/html; charset=utf-8']],
-  ['/index.html', ['index.html', 'text/html; charset=utf-8']],
   ['/styles.css', ['styles.css', 'text/css; charset=utf-8']],
   ['/app.js', ['app.js', 'text/javascript; charset=utf-8']],
   ['/favicon.svg', ['favicon.svg', 'image/svg+xml']],
+  ['/og-default.jpg', ['og-default.jpg', 'image/jpeg']],
   ['/fonts/fraunces.woff2', ['fonts/fraunces.woff2', 'font/woff2']],
   ['/fonts/frauncesitalic.woff2', ['fonts/frauncesitalic.woff2', 'font/woff2']],
   ['/fonts/manrope.woff2', ['fonts/manrope.woff2', 'font/woff2']],
@@ -52,6 +57,75 @@ const PAGE_CSP = [
 ].join('; ');
 
 const MEDIA_CSP = "default-src 'none'; sandbox";
+
+function escapeHtml(value) {
+  return String(value).replace(/[&<>"']/g, (character) => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;'
+  })[character]);
+}
+
+function collapsePreviewText(value) {
+  return String(value || '').replace(/\s+/g, ' ').trim();
+}
+
+function truncatePreviewText(value, maxLength) {
+  const characters = Array.from(collapsePreviewText(value));
+  if (characters.length <= maxLength) return characters.join('');
+  return `${characters.slice(0, maxLength - 1).join('').trimEnd()}…`;
+}
+
+function firstHeaderValue(value) {
+  if (typeof value !== 'string') return '';
+  return value.split(',')[0].trim();
+}
+
+function requestOrigin(req, trustProxy) {
+  let host = trustProxy ? firstHeaderValue(req.headers['x-forwarded-host']) : '';
+  if (!host && typeof req.headers.host === 'string') host = req.headers.host.trim();
+  if (!/^(?:[A-Za-z0-9.-]+|\[[0-9A-Fa-f:.]+\])(?::\d{1,5})?$/.test(host)) host = 'localhost';
+  let protocol = trustProxy ? firstHeaderValue(req.headers['x-forwarded-proto']).toLowerCase() : '';
+  if (protocol !== 'http' && protocol !== 'https') {
+    protocol = req.socket && req.socket.encrypted ? 'https' : 'http';
+  }
+  return `${protocol}://${host}`;
+}
+
+function statementPreviewImage(item, origin) {
+  for (const media of item.media || []) {
+    if (media.kind === 'image' && typeof media.url === 'string' && media.url.startsWith('/api/media/')) {
+      return `${origin}${media.url}`;
+    }
+    if (media.kind === 'video' && typeof media.posterUrl === 'string' && media.posterUrl.startsWith('/api/media/')) {
+      return `${origin}${media.posterUrl}`;
+    }
+  }
+  return `${origin}${DEFAULT_PREVIEW_IMAGE_PATH}`;
+}
+
+function renderPreviewMeta(preview) {
+  const tags = [
+    `<title>${escapeHtml(preview.title)}</title>`,
+    `<meta name="description" content="${escapeHtml(preview.description)}">`,
+    `<link rel="canonical" href="${escapeHtml(preview.canonicalUrl)}">`,
+    `<meta property="og:type" content="${escapeHtml(preview.type)}">`,
+    '<meta property="og:site_name" content="Sauti ya Wananchi">',
+    `<meta property="og:title" content="${escapeHtml(preview.title)}">`,
+    `<meta property="og:description" content="${escapeHtml(preview.description)}">`,
+    `<meta property="og:url" content="${escapeHtml(preview.canonicalUrl)}">`,
+    `<meta property="og:image" content="${escapeHtml(preview.imageUrl)}">`,
+    `<meta property="og:image:alt" content="${escapeHtml(preview.imageAlt)}">`,
+    '<meta name="twitter:card" content="summary_large_image">',
+    `<meta name="twitter:title" content="${escapeHtml(preview.title)}">`,
+    `<meta name="twitter:description" content="${escapeHtml(preview.description)}">`,
+    `<meta name="twitter:image" content="${escapeHtml(preview.imageUrl)}">`,
+    `<meta name="twitter:image:alt" content="${escapeHtml(preview.imageAlt)}">`
+  ];
+  return tags.map((tag) => `  ${tag}`).join('\n');
+}
 
 function sendJson(res, status, payload, extraHeaders = {}) {
   const body = Buffer.from(JSON.stringify(payload));
@@ -204,9 +278,74 @@ export function createApp(config) {
     return true;
   }
 
-  async function handleStatic(req, res, pathname) {
+  const documentTemplatePath = config.templatePath ||
+    path.join(config.rootDir || path.resolve(config.publicDir, '..'), 'views', 'index.html');
+
+  async function documentPreview(req, url) {
+    const origin = requestOrigin(req, config.trustProxy);
+    const homePreview = {
+      title: DEFAULT_SITE_TITLE,
+      description: DEFAULT_SITE_DESCRIPTION,
+      canonicalUrl: `${origin}/`,
+      imageUrl: `${origin}${DEFAULT_PREVIEW_IMAGE_PATH}`,
+      imageAlt: 'Sauti ya Wananchi — What they said, on the record.',
+      type: 'website'
+    };
+    const id = url.searchParams.get('statement');
+    if (!id || !STATEMENT_ID.test(id)) return homePreview;
+    const { item, archived } = await repo.getPublicStatement(id);
+    if (archived || !item) return homePreview;
+    const imageUrl = statementPreviewImage(item, origin);
+    const brandedImage = imageUrl === `${origin}${DEFAULT_PREVIEW_IMAGE_PATH}`;
+    return {
+      title: `${item.speaker} — ${item.partyName} | Sauti ya Wananchi`,
+      description: truncatePreviewText(item.summary, PREVIEW_DESCRIPTION_LIMIT),
+      canonicalUrl: `${origin}/?statement=${item.id}`,
+      imageUrl,
+      imageAlt: brandedImage
+        ? homePreview.imageAlt
+        : `${item.speaker} (${item.partyName}) archive evidence`,
+      type: 'article'
+    };
+  }
+
+  async function handleDocument(req, res, url) {
     if (req.method !== 'GET' && req.method !== 'HEAD') {
       sendText(res, 405, 'Method not allowed.', { Allow: 'GET, HEAD' });
+      return;
+    }
+    let template;
+    try {
+      template = await fsp.readFile(documentTemplatePath, 'utf8');
+    } catch (error) {
+      if (error.code === 'ENOENT') {
+        sendText(res, 404, 'Not found.');
+        return;
+      }
+      throw error;
+    }
+    const tags = renderPreviewMeta(await documentPreview(req, url));
+    const html = template.includes(PREVIEW_MARKER)
+      ? template.replace(PREVIEW_MARKER, tags)
+      : template.replace('</head>', `${tags}\n</head>`);
+    const body = Buffer.from(html);
+    res.writeHead(200, {
+      'Content-Type': 'text/html; charset=utf-8',
+      'Content-Length': body.length,
+      'Cache-Control': 'no-cache'
+    });
+    if (req.method === 'HEAD') res.end();
+    else res.end(body);
+  }
+
+  async function handleStatic(req, res, url) {
+    const pathname = url.pathname;
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      sendText(res, 405, 'Method not allowed.', { Allow: 'GET, HEAD' });
+      return;
+    }
+    if (DOCUMENT_ROUTES.has(pathname)) {
+      await handleDocument(req, res, url);
       return;
     }
     const entry = STATIC_ROUTES.get(pathname);
@@ -712,7 +851,7 @@ export function createApp(config) {
       return;
     }
 
-    await handleStatic(req, res, pathname);
+    await handleStatic(req, res, url);
   }
 
   function handler(req, res) {

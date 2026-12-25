@@ -113,6 +113,16 @@ function buildForm(fields, files) {
   return form;
 }
 
+function metaContent(html, property) {
+  const match = new RegExp(`<meta property="${property}" content="([^"]*)">`).exec(html);
+  return match ? match[1] : null;
+}
+
+function metaNameContent(html, name) {
+  const match = new RegExp(`<meta name="${name}" content="([^"]*)">`).exec(html);
+  return match ? match[1] : null;
+}
+
 async function makeServer(t, overrides = {}) {
   const tempRoot = await fsp.mkdtemp(path.join(os.tmpdir(), 'sautitest'));
   const config = {
@@ -936,6 +946,158 @@ test('forwarded address headers are ignored unless proxy trust is enabled', asyn
   direct.close();
   assert.equal(guards.length, 1);
   assert.equal(guards[0].ipHash.includes('203.0.113.10'), false);
+});
+
+test('document pages render default and record link previews with escaped metadata', async (t) => {
+  const { base } = await makeServer(t);
+
+  for (const pathName of ['/', '/index.html']) {
+    const response = await fetch(`${base}${pathName}`);
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get('content-type'), /^text\/html; charset=utf-8/);
+    const html = await response.text();
+    assert.equal(html.includes('<!--PREVIEW_META-->'), false);
+    assert.equal(/<title>[^<]*<\/title>/.exec(html)?.[0], '<title>Sauti ya Wananchi | What they said, on the record</title>');
+    assert.equal(
+      metaNameContent(html, 'description'),
+      'A secure public archive of statements by Kenyan leaders, from the Gen Z protests of June 2024 to today. Sourced, searchable and sealed against tampering.'
+    );
+    assert.ok(html.includes(`<link rel="canonical" href="${base}/">`));
+    assert.equal(metaContent(html, 'og:title'), 'Sauti ya Wananchi | What they said, on the record');
+    assert.equal(metaContent(html, 'og:url'), `${base}/`);
+    assert.equal(metaContent(html, 'og:image'), `${base}/og-default.jpg`);
+    assert.equal(metaContent(html, 'og:type'), 'website');
+    assert.equal(metaNameContent(html, 'twitter:card'), 'summary_large_image');
+    assert.equal(metaNameContent(html, 'twitter:image'), `${base}/og-default.jpg`);
+  }
+
+  const head = await fetch(`${base}/`, { method: 'HEAD' });
+  assert.equal(head.status, 200);
+  const headHtml = await fetch(`${base}/`).then((response) => response.text());
+  assert.equal(Number(head.headers.get('content-length')), Buffer.byteLength(headHtml));
+  assert.equal(await head.text(), '');
+
+  const fallback = await fetch(`${base}/og-default.jpg`);
+  assert.equal(fallback.status, 200);
+  assert.equal(fallback.headers.get('content-type'), 'image/jpeg');
+  const fallbackBytes = Buffer.from(await fallback.arrayBuffer());
+  assert.deepEqual([...fallbackBytes.subarray(0, 3)], [0xff, 0xd8, 0xff]);
+  assert.ok(fallbackBytes.length > 1000);
+
+  const uploaded = await (await submit(base, defaultFields({
+    summary: 'The people said "No" & <b>refused</b> the Bill.',
+    speaker: 'O\'Brien & "Mwangi" <b>Jr</b>'
+  }))).json();
+  const record = await fetch(`${base}/?statement=${uploaded.item.id}`);
+  assert.equal(record.status, 200);
+  assert.equal(record.headers.get('cache-control'), 'no-cache');
+  const recordHtml = await record.text();
+  const title = 'O&#39;Brien &amp; &quot;Mwangi&quot; Jr — United Democratic Alliance | Sauti ya Wananchi';
+  const description = 'The people said &quot;No&quot; &amp; refused the Bill.';
+  assert.equal(/<title>[^<]*<\/title>/.exec(recordHtml)?.[0], `<title>${title}</title>`);
+  assert.equal(metaNameContent(recordHtml, 'description'), description);
+  assert.equal(metaContent(recordHtml, 'og:title'), title);
+  assert.equal(metaContent(recordHtml, 'og:description'), description);
+  assert.equal(metaContent(recordHtml, 'og:type'), 'article');
+  assert.equal(metaContent(recordHtml, 'og:url'), `${base}/?statement=${uploaded.item.id}`);
+  assert.ok(recordHtml.includes(`<link rel="canonical" href="${base}/?statement=${uploaded.item.id}">`));
+  assert.equal(metaContent(recordHtml, 'og:image'), `${base}${uploaded.item.media[0].url}`);
+  assert.equal(metaContent(recordHtml, 'og:image:alt'), 'O&#39;Brien &amp; &quot;Mwangi&quot; Jr (United Democratic Alliance) archive evidence');
+  assert.equal(metaNameContent(recordHtml, 'twitter:title'), title);
+  assert.equal(metaNameContent(recordHtml, 'twitter:description'), description);
+  assert.equal(metaNameContent(recordHtml, 'twitter:image'), `${base}${uploaded.item.media[0].url}`);
+  assert.equal(recordHtml.includes('The people said "No" & refused the Bill.'), false);
+  assert.equal(recordHtml.includes('<b>refused</b>'), false);
+
+  const headRecord = await fetch(`${base}/?statement=${uploaded.item.id}`, { method: 'HEAD' });
+  assert.equal(headRecord.status, 200);
+  assert.equal(Number(headRecord.headers.get('content-length')), Buffer.byteLength(recordHtml));
+  assert.equal(await headRecord.text(), '');
+});
+
+test('statement previews use video posters and fall back safely for missing or archived records', async (t) => {
+  const { base, app } = await makeServer(t);
+  const digest = (value) => crypto.createHash('sha256').update(value).digest('hex');
+
+  const videoFields = validateStatementFields(defaultFields({
+    summary: 'A video without a poster falls back to the branded share image.',
+    speaker: 'Video Speaker',
+    sourceUrl: ''
+  }));
+  const videoOnly = app.repo.insertStatement(videoFields, [{
+    kind: 'video', mime: 'video/mp4', ext: 'mp4', size: MP4.length, sha256: digest(MP4),
+    diskName: `file_${'1'.repeat(32)}.mp4`, posterName: null, posterSha256: null, posterSize: null
+  }]);
+  const videoHtml = await fetch(`${base}/?statement=${videoOnly.id}`).then((response) => response.text());
+  assert.equal(metaContent(videoHtml, 'og:image'), `${base}/og-default.jpg`);
+  assert.equal(
+    metaContent(videoHtml, 'og:title'),
+    'Video Speaker — United Democratic Alliance | Sauti ya Wananchi'
+  );
+  assert.equal(metaContent(videoHtml, 'og:image:alt'), 'Sauti ya Wananchi — What they said, on the record.');
+
+  const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01, 0x01, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0xff, 0xd9]);
+  const posterFields = validateStatementFields(defaultFields({
+    summary: 'A video with an archive poster shares that poster as its preview image.',
+    speaker: 'Poster Speaker',
+    sourceUrl: ''
+  }));
+  const posterVideo = app.repo.insertStatement(posterFields, [{
+    kind: 'video', mime: 'video/mp4', ext: 'mp4', size: MP4.length, sha256: digest(MP4),
+    diskName: `file_${'2'.repeat(32)}.mp4`,
+    posterName: `poster_${'3'.repeat(32)}.jpg`, posterSha256: digest(jpeg), posterSize: jpeg.length
+  }]);
+  const posterHtml = await fetch(`${base}/?statement=${posterVideo.id}`).then((response) => response.text());
+  assert.equal(metaContent(posterHtml, 'og:image'), `${base}${posterVideo.media[0].posterUrl}`);
+  assert.equal(metaContent(posterHtml, 'og:image:alt'), 'Poster Speaker (United Democratic Alliance) archive evidence');
+
+  app.repo.archiveStatement(posterVideo.id, 'This information could not be verified.');
+  for (const route of [
+    `/?statement=${posterVideo.id}`,
+    '/?statement=not-a-statement-id',
+    `/?statement=st_${'0'.repeat(24)}`
+  ]) {
+    const html = await fetch(`${base}${route}`).then((response) => response.text());
+    assert.equal(/<title>[^<]*<\/title>/.exec(html)?.[0], '<title>Sauti ya Wananchi | What they said, on the record</title>');
+    assert.equal(metaContent(html, 'og:type'), 'website');
+    assert.equal(metaContent(html, 'og:url'), `${base}/`);
+    assert.equal(metaContent(html, 'og:image'), `${base}/og-default.jpg`);
+    assert.ok(html.includes(`<link rel="canonical" href="${base}/">`));
+    assert.equal(html.includes('archive poster shares that poster'), false);
+  }
+
+  const longFields = validateStatementFields(defaultFields({
+    summary: `Preview text ${'word '.repeat(80)}ends here.`,
+    speaker: 'Long Summary',
+    sourceUrl: ''
+  }));
+  const longRecord = app.repo.insertStatement(longFields, [{
+    kind: 'image', mime: 'image/png', ext: 'png', size: PNG.length, sha256: digest(PNG),
+    diskName: `file_${'4'.repeat(32)}.png`, posterName: null, posterSha256: null, posterSize: null
+  }]);
+  const longHtml = await fetch(`${base}/?statement=${longRecord.id}`).then((response) => response.text());
+  const longDescription = metaContent(longHtml, 'og:description');
+  assert.ok(Array.from(longDescription).length <= 200);
+  assert.ok(longDescription.endsWith('…'));
+  assert.ok(/^Preview text word/.test(longDescription));
+});
+
+test('preview origins honour trusted proxy headers and ignore untrusted ones', async (t) => {
+  const trusted = await makeServer(t, { trustProxy: true });
+  const forwarded = await fetch(`${trusted.base}/`, {
+    headers: { 'X-Forwarded-Host': 'archive.example', 'X-Forwarded-Proto': 'https' }
+  }).then((response) => response.text());
+  assert.ok(forwarded.includes('<link rel="canonical" href="https://archive.example/">'));
+  assert.equal(metaContent(forwarded, 'og:image'), 'https://archive.example/og-default.jpg');
+  assert.equal(metaContent(forwarded, 'og:url'), 'https://archive.example/');
+
+  const untrusted = await makeServer(t, { trustProxy: false });
+  const ignored = await fetch(`${untrusted.base}/`, {
+    headers: { 'X-Forwarded-Host': 'evil.example', 'X-Forwarded-Proto': 'https' }
+  }).then((response) => response.text());
+  assert.ok(ignored.includes(`<link rel="canonical" href="${untrusted.base}/">`));
+  assert.equal(metaContent(ignored, 'og:image'), `${untrusted.base}/og-default.jpg`);
+  assert.equal(ignored.includes('evil.example'), false);
 });
 
 test('uploads are rate limited per client and static path tricks do not expose files', async (t) => {

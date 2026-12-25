@@ -95,6 +95,7 @@ The public page lets anyone browse, search and filter the ledger without signing
 * Records are ordered by the time they were added to the archive. **Newest added first** is the default, and the featured card shows the latest added record rather than the record with the latest date said. Switch to **Oldest added first** to reverse the order.
 * Selecting a public card opens the full record with its media, source link and current seal status.
 * Every record has a **Share record** action. It uses the Web Share API where available and otherwise copies a direct link of the form `?statement=<record-id>` to the clipboard. Opening that link loads the record directly, and closing the record clears the query parameter.
+* Shared links include server-rendered Open Graph and Twitter preview metadata. A record preview shows the speaker, affiliation and summary, and uses the record's first evidence image or video poster. Home links, videos without posters and missing or archived records use the branded `public/og-default.jpg` fallback image.
 * **Verify the whole archive** recomputes the hash chain and checks every stored media file and video poster against its stored SHA256 fingerprint.
 
 ### Adding a statement
@@ -227,8 +228,9 @@ Back up the local `data/` directory, `.env`, and `APP_SECRET` together. PostgreS
 * `src/seed.js` is the seed script entry point and `src/seedArchive.js` contains the seeding logic.
 * `src/migrateSqliteToPostgres.js` performs the guarded one-time SQLite import.
 * `seed/records.js` and `seed/media/` hold the sourced seed data and archive made visuals.
-* `public/` holds the static frontend, bundled fonts and styles.
-* `tests/security.test.js` covers sanitisation, uploads, public submissions, duplicate refusal, rate limits, integrity and tamper detection.
+* `views/index.html` holds the HTML template. The server injects default or record-specific link preview metadata before serving `/` and `/index.html`.
+* `public/` holds the static frontend assets, bundled fonts, styles and the branded `og-default.jpg` fallback preview image.
+* `tests/security.test.js` covers sanitisation, uploads, public submissions, duplicate refusal, rate limits, integrity, tamper detection and link preview metadata.
 * `LICENSE`, `CONTRIBUTING.md`, `SECURITY.md` and `CODE_OF_CONDUCT.md` cover open source participation.
 * `.github/` holds issue templates, the pull request template and the continuous integration workflow.
 
